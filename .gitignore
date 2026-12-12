@@ -1,0 +1,17 @@
+# Compiled binaries & build artifacts
+core/edge_ambi/sonara-ambi
+core/daemon/sonara-daemon
+build/
+*.o
+
+# Python
+__pycache__/
+*.pyc
+
+# Secrets, databases & runtime cache
+.env
+*.db
+*.db-wal
+*.db-shm
+configs/quickshell-profiles/*/colors.scss
+configs/quickshell-profiles/*/cava.conf
