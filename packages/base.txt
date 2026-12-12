@@ -1,0 +1,43 @@
+# Композитор, оболочка и Wayland-база
+hyprland
+hyprlock
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+polkit-gnome
+uwsm
+
+# Аудио, сеть, питание, Bluetooth
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+networkmanager
+network-manager-applet
+bluez
+bluez-utils
+blueman
+power-profiles-daemon
+brightnessctl
+
+# Визуал, уведомления, терминал, шрифты и утилиты моста
+kitty
+mako
+libnotify
+rofi-wayland
+dolphin
+fish
+grim
+slurp
+wl-clipboard
+cliphist
+ffmpeg
+socat
+jq
+openbsd-netcat
+python
+qt6-wayland
+qt6-svg
+qt6ct
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji

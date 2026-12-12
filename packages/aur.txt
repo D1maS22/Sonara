@@ -1,0 +1,6 @@
+quickshell-git
+matugen-bin
+awww
+mpvpaper
+cava
+bibata-cursor-theme-bin

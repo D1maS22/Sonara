@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BASE_DIR="$HOME/.config/quickshell-profiles"
+LINK_PATH="$HOME/.config/quickshell"
+PROFILE="${1:-}"
+
+if [ -z "$PROFILE" ]; then
+    echo "Доступные профили Sonara:"
+    ACTIVE="$(readlink -f "$LINK_PATH" 2>/dev/null || true)"
+    for d in "$BASE_DIR"/*; do
+        [ -d "$d" ] || continue
+        name="$(basename "$d")"
+        if [ "$(readlink -f "$d")" = "$ACTIVE" ]; then
+            echo " * $name (активен)"
+        else
+            echo "   $name"
+        fi
+    done
+    exit 0
+fi
+
+TARGET="$BASE_DIR/$PROFILE"
+if [ ! -d "$TARGET" ]; then
+    echo "Ошибка: профиль '$PROFILE' не найден в $BASE_DIR" >&2
+    exit 1
+fi
+
+pkill -x quickshell 2>/dev/null || true
+for _ in $(seq 1 40); do
+    pgrep -x quickshell >/dev/null || break
+    sleep 0.05
+done
+
+rm -rf "$LINK_PATH"
+ln -s "$TARGET" "$LINK_PATH"
+
+nohup quickshell >/tmp/quickshell.log 2>&1 &
+disown || true
+echo "Sonara переключена на профиль: $PROFILE"

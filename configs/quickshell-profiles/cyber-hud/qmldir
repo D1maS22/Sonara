@@ -1,0 +1,5 @@
+singleton AppState 1.0 AppState.qml
+EdgeBar 1.0 EdgeBar.qml
+SideDrawer 1.0 SideDrawer.qml
+NeonFrame 1.0 NeonFrame.qml
+KeyHud 1.0 KeyHud.qml

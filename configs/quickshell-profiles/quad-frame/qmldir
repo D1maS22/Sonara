@@ -1,0 +1,5 @@
+singleton AppState 1.0 AppState.qml
+AmbientWave 1.0 AmbientWave.qml
+GlassFrame 1.0 GlassFrame.qml
+CornerHubs 1.0 CornerHubs.qml
+KeyHud 1.0 KeyHud.qml

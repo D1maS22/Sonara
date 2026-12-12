@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+IMG="${1:-}"
+if [ -z "$IMG" ] || [ ! -f "$IMG" ]; then
+    echo "Использование: sonara-wallpaper /путь/к/обоям.(jpg|png|webp|mp4)" >&2
+    exit 1
+fi
+
+pkill -x mpvpaper 2>/dev/null || true
+MATUGEN_SRC="$IMG"
+
+if [[ "${IMG,,}" =~ \.(mp4|mkv|webm|mov)$ ]]; then
+    MATUGEN_SRC="/tmp/qs_wall_frame.jpg"
+    rm -f "$MATUGEN_SRC"
+    ffmpeg -y -loglevel error -ss 00:00:01 -i "$IMG" -frames:v 1 -q:v 2 "$MATUGEN_SRC" ||         ffmpeg -y -loglevel error -i "$IMG" -frames:v 1 -q:v 2 "$MATUGEN_SRC"
+    if command -v awww >/dev/null 2>&1; then
+        awww img "$MATUGEN_SRC" --transition-type none || true
+    fi
+    mpvpaper -f -p -o "no-audio --loop=inf --panscan=1.0 --hwdec=auto --input-ipc-server=/tmp/mpvpaper.sock" '*' "$IMG" &
+    printf 'vid\n%s\n' "$IMG" > /tmp/qs_wp_current
+else
+    if command -v awww >/dev/null 2>&1; then
+        awww query >/dev/null 2>&1 || (awww-daemon >/dev/null 2>&1 & sleep 0.3)
+        awww img "$IMG" --transition-type wipe --transition-duration 1.5 || true
+    fi
+    printf 'img\n%s\n' "$IMG" > /tmp/qs_wp_current
+fi
+
+if command -v matugen >/dev/null 2>&1; then
+    matugen image "$MATUGEN_SRC" -m dark --prefer saturation >/dev/null 2>&1 || true
+fi
+
+hyprctl reload >/dev/null 2>&1 || true
+makoctl reload >/dev/null 2>&1 || true
+printf 'refresh_fast' > /tmp/qs_bridge_cmd
