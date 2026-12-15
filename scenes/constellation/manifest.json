@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "id": "constellation",
+  "version": "1.0.0",
+  "author": "D1maS22",
+  "title": {
+    "ru": "Нейросеть",
+    "en": "Constellation",
+    "uk": "Нейромережа"
+  },
+  "description": {
+    "ru": "Интерактивная звёздная сеть узлов, реагирующая на курсор и звук.",
+    "en": "Interactive constellation graph reacting to cursor and audio.",
+    "uk": "Інтерактивна зоряна мережа вузлів із реакцією на курсор і звук."
+  },
+  "tags": [
+    "minimal",
+    "interactive",
+    "network"
+  ],
+  "entry": "main.qml",
+  "preview": "preview.png",
+  "settings": [
+    {
+      "key": "speed",
+      "type": "slider",
+      "label": {
+        "ru": "Скорость дрейфа",
+        "en": "Drift speed",
+        "uk": "Швидкість дрейфу"
+      },
+      "min": 0.3,
+      "max": 2.0,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "key": "linkDist",
+      "type": "slider",
+      "label": {
+        "ru": "Дальность связей",
+        "en": "Link distance",
+        "uk": "Дальність зв'язків"
+      },
+      "min": 0.6,
+      "max": 1.6,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "key": "cursorLinks",
+      "type": "toggle",
+      "label": {
+        "ru": "Связи с курсором",
+        "en": "Cursor links",
+        "uk": "Зв'язки з курсором"
+      },
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-15T11:09:27Z",
+  "items": [
+    {
+      "id": "ambi-orbs",
+      "version": "1.0.0",
+      "author": "D1maS22",
+      "title": {
+        "ru": "Амби-Сферы",
+        "en": "Ambi-Orbs",
+        "uk": "Амбі-Сфери"
+      },
+      "description": {
+        "ru": "Диски с аддитивным смешиванием на пустом столе и мягкий амбилайт по краям окон.",
+        "en": "Additive blending discs on empty desktop and soft ambilight around open windows.",
+        "uk": "Диски з адитивним змішуванням на порожньому столі та м'який амбілайт по краях вікон."
+      },
+      "tags": [
+        "ambilight",
+        "interactive",
+        "minimal"
+      ],
+      "preview": "scenes/ambi-orbs/preview.png",
+      "files": {
+        "manifest": "scenes/ambi-orbs/manifest.json",
+        "main": "scenes/ambi-orbs/main.qml",
+        "mainSha256": "20fa414789c1d04146098cd05466c273f117f9c0fbb579e3bd29c7be2f8746f7",
+        "preview": "scenes/ambi-orbs/preview.png"
+      }
+    },
+    {
+      "id": "audio-grid",
+      "version": "1.0.0",
+      "author": "D1maS22",
+      "title": {
+        "ru": "Кибер-горизонт",
+        "en": "Cyber Horizon",
+        "uk": "Кібер-горизонт"
+      },
+      "description": {
+        "ru": "Закат Вайс-Сити с полосатым солнцем, небоскрёбами, пальмами и 3D аудио-сеткой.",
+        "en": "Vice City sunset with striped sun, skyline, palms and 3D audio-reactive grid.",
+        "uk": "Захід Вайс-Сіті зі смугастим сонцем, хмарочосами, пальмами та 3D аудіо-сіткою."
+      },
+      "tags": [
+        "retro",
+        "audio",
+        "parallax"
+      ],
+      "preview": "scenes/audio-grid/preview.png",
+      "files": {
+        "manifest": "scenes/audio-grid/manifest.json",
+        "main": "scenes/audio-grid/main.qml",
+        "mainSha256": "432bbc9939b2c69c818f9051d23607809806811ee8a8130b22f8fc698bf667ee",
+        "preview": "scenes/audio-grid/preview.png"
+      }
+    },
+    {
+      "id": "bass-nebula",
+      "version": "1.0.0",
+      "author": "D1maS22",
+      "title": {
+        "ru": "Бас-Аура",
+        "en": "Bass Nebula",
+        "uk": "Бас-Аура"
+      },
+      "description": {
+        "ru": "Акустический пульсар с жидкими кольцами спектра, ударными волнами и орбитами искр.",
+        "en": "Acoustic pulsar with fluid spectrum rings, shockwaves and orbiting sparks.",
+        "uk": "Акустичний пульсар із рідкими кільцями спектра, ударними хвилями та орбітами іскор."
+      },
+      "tags": [
+        "audio",
+        "cosmic",
+        "interactive"
+      ],
+      "preview": "scenes/bass-nebula/preview.png",
+      "files": {
+        "manifest": "scenes/bass-nebula/manifest.json",
+        "main": "scenes/bass-nebula/main.qml",
+        "mainSha256": "0e91a8091129deae4197f06968856ea15254d05985b5b302ddfbb262ea63497f",
+        "preview": "scenes/bass-nebula/preview.png"
+      }
+    },
+    {
+      "id": "constellation",
+      "version": "1.0.0",
+      "author": "D1maS22",
+      "title": {
+        "ru": "Нейросеть",
+        "en": "Constellation",
+        "uk": "Нейромережа"
+      },
+      "description": {
+        "ru": "Интерактивная звёздная сеть узлов, реагирующая на курсор и звук.",
+        "en": "Interactive constellation graph reacting to cursor and audio.",
+        "uk": "Інтерактивна зоряна мережа вузлів із реакцією на курсор і звук."
+      },
+      "tags": [
+        "minimal",
+        "interactive",
+        "network"
+      ],
+      "preview": "scenes/constellation/preview.png",
+      "files": {
+        "manifest": "scenes/constellation/manifest.json",
+        "main": "scenes/constellation/main.qml",
+        "mainSha256": "f7ec1dfdd9d6da04d3afc08e798a24a203de9cbf9eb67905a0f3e2361a83911c",
+        "preview": "scenes/constellation/preview.png"
+      }
+    }
+  ]
+}

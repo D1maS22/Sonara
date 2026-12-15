@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "audio-grid",
+  "version": "1.0.0",
+  "author": "D1maS22",
+  "title": {
+    "ru": "Кибер-горизонт",
+    "en": "Cyber Horizon",
+    "uk": "Кібер-горизонт"
+  },
+  "description": {
+    "ru": "Закат Вайс-Сити с полосатым солнцем, небоскрёбами, пальмами и 3D аудио-сеткой.",
+    "en": "Vice City sunset with striped sun, skyline, palms and 3D audio-reactive grid.",
+    "uk": "Захід Вайс-Сіті зі смугастим сонцем, хмарочосами, пальмами та 3D аудіо-сіткою."
+  },
+  "tags": [
+    "retro",
+    "audio",
+    "parallax"
+  ],
+  "entry": "main.qml",
+  "preview": "preview.png",
+  "settings": [
+    {
+      "key": "sunSize",
+      "type": "slider",
+      "label": {
+        "ru": "Размер солнца",
+        "en": "Sun size",
+        "uk": "Розмір сонця"
+      },
+      "min": 0.1,
+      "max": 0.21,
+      "step": 0.005,
+      "default": 0.145
+    },
+    {
+      "key": "sunLift",
+      "type": "slider",
+      "label": {
+        "ru": "Высота солнца",
+        "en": "Sun elevation",
+        "uk": "Висота сонця"
+      },
+      "min": 0.7,
+      "max": 1.5,
+      "step": 0.05,
+      "default": 1.12
+    },
+    {
+      "key": "sunStripeSpeed",
+      "type": "slider",
+      "label": {
+        "ru": "Скорость полос солнца",
+        "en": "Sun stripe speed",
+        "uk": "Швидкість смуг сонця"
+      },
+      "min": 0.0,
+      "max": 2.5,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "key": "gridSpeed",
+      "type": "slider",
+      "label": {
+        "ru": "Скорость трассы",
+        "en": "Grid speed",
+        "uk": "Швидкість траси"
+      },
+      "min": 0.4,
+      "max": 2.0,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "key": "accentMix",
+      "type": "slider",
+      "label": {
+        "ru": "Подмешивание акцента",
+        "en": "Accent tint mix",
+        "uk": "Підмішування акценту"
+      },
+      "min": 0.0,
+      "max": 0.6,
+      "step": 0.05,
+      "default": 0.15
+    },
+    {
+      "key": "showPalms",
+      "type": "toggle",
+      "label": {
+        "ru": "Пальмы по краям",
+        "en": "Side palms",
+        "uk": "Пальми по краях"
+      },
+      "default": true
+    },
+    {
+      "key": "showClouds",
+      "type": "toggle",
+      "label": {
+        "ru": "Облака-дымки",
+        "en": "Haze clouds",
+        "uk": "Хмари-серпанки"
+      },
+      "default": true
+    }
+  ]
+}

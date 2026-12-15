@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "ambi-orbs",
+  "version": "1.0.0",
+  "author": "D1maS22",
+  "title": {
+    "ru": "Амби-Сферы",
+    "en": "Ambi-Orbs",
+    "uk": "Амбі-Сфери"
+  },
+  "description": {
+    "ru": "Диски с аддитивным смешиванием на пустом столе и мягкий амбилайт по краям окон.",
+    "en": "Additive blending discs on empty desktop and soft ambilight around open windows.",
+    "uk": "Диски з адитивним змішуванням на порожньому столі та м'який амбілайт по краях вікон."
+  },
+  "tags": [
+    "ambilight",
+    "interactive",
+    "minimal"
+  ],
+  "entry": "main.qml",
+  "preview": "preview.png",
+  "settings": [
+    {
+      "key": "orbCount",
+      "type": "slider",
+      "label": {
+        "ru": "Количество сфер",
+        "en": "Orb count",
+        "uk": "Кількість сфер"
+      },
+      "min": 40,
+      "max": 130,
+      "step": 4,
+      "default": 88
+    },
+    {
+      "key": "blurScale",
+      "type": "slider",
+      "label": {
+        "ru": "Размер ореола",
+        "en": "Glow size",
+        "uk": "Розмір ореолу"
+      },
+      "min": 0.7,
+      "max": 1.5,
+      "step": 0.05,
+      "default": 1.0
+    },
+    {
+      "key": "colorSpeed",
+      "type": "slider",
+      "label": {
+        "ru": "Скорость смены цвета",
+        "en": "Color speed",
+        "uk": "Швидкість зміни кольору"
+      },
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "key": "driftFreedom",
+      "type": "slider",
+      "label": {
+        "ru": "Свобода дрейфа",
+        "en": "Drift freedom",
+        "uk": "Свобода дрейфу"
+      },
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.1,
+      "default": 1.0
+    },
+    {
+      "key": "cursorReact",
+      "type": "toggle",
+      "label": {
+        "ru": "Реакция на курсор",
+        "en": "Cursor interaction",
+        "uk": "Реакція на курсор"
+      },
+      "default": true
+    }
+  ]
+}
