@@ -1,0 +1,92 @@
+{
+  "temperature": 0.75,
+  "max_tokens": 4096,
+  "curl_timeout_sec": 50,
+  "cmd_escalate_bytes": 600,
+  "google": {
+    "models_url": "https://generativelanguage.googleapis.com/v1beta/models",
+    "chat_targets": [
+      "gemini-3-flash",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-4-hydrogen",
+      "gemini-2.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-2.5-flash-lite",
+      "gemma-4-31b",
+      "gemma-4-26b"
+    ],
+    "chat_fallback": [
+      "gemini-3-flash-preview",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-4-hydrogen",
+      "gemini-2.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemma-4-31b-it"
+    ],
+    "live_fallback": [
+      "gemini-3.8-live",
+      "gemini-2.5-flash-native-audio-dialog",
+      "gemini-3-flash-live"
+    ],
+    "env_keys": [
+      "GOOGLE_API_KEY",
+      "GEMINI_API_KEY"
+    ]
+  },
+  "nvidia": {
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "pinned_models": [
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "nvidia/nemotron-3-ultra-550b-a55b"
+    ],
+    "auto_discover_prefixes": [
+      "deepseek",
+      "qwen"
+    ],
+    "env_keys": [
+      "NVIDIA_API_KEY"
+    ]
+  },
+  "openrouter": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "free_preferences": [
+      "deepseek",
+      "qwen",
+      "llama-3.3",
+      "mistral"
+    ],
+    "append_router_free": true,
+    "env_keys": [
+      "OPENROUTER_API_KEY"
+    ]
+  },
+  "deep": {
+    "cli_binary": "agy",
+    "model": "gemini-4-carbon-high",
+    "timeout": "90s"
+  },
+  "delegate": {
+    "primary_binary": "agy",
+    "fallback_binary": "opencode"
+  },
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "timeout_sec": 120,
+    "keep_alive": "5m",
+    "vision_hints": [
+      "vision",
+      "-vl",
+      "llava",
+      "minicpm",
+      "bakllava",
+      "moondream",
+      "gemma3",
+      "qwen2.5vl",
+      "qwen3-vl"
+    ]
+  }
+}

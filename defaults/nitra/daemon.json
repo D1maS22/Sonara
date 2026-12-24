@@ -1,0 +1,23 @@
+{
+  "sock_path": "/tmp/nitra.sock",
+  "ui_trigger_path": "/tmp/qs_nitra_msg",
+  "hud_path": "/tmp/qs_hud",
+  "state_path": "/tmp/qs_nitra_state",
+  "live_flag_file": "/tmp/nitra_live_active",
+  "pause_flag_file": "/tmp/nitra_paused",
+  "agy_cwd": "/tmp/nitra_agy_cwd",
+  "bridge_ws_port": 18420,
+  "max_dynamic_messages": 100000,
+  "history_limit": 14,
+  "events_limit": 6,
+  "proactive_idle_sec": 9000,
+  "speak_per_paragraph": true,
+  "voice_turn_speak_all": false,
+  "game_processes": [
+    "steam_app", "wine", "wineserver", "gamescope", "heroic", "lutris"
+  ],
+  "build_processes": [
+    "gcc", "g++", "clang", "clang++", "rustc", "cargo", "ninja", "makepkg", "cmake"
+  ],
+  "forbidden_cmd_regex": "(?:\\brm\\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*|--recursive|--force)|\\bmkfs|\\bdd\\s+if=|\\bshutdown\\b|\\breboot\\b|\\bpoweroff\\b|:\\(\\)\\{)"
+}

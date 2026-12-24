@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+if pkill -f "quickshell -p.*sonara-settings"; then exit 0; fi
+TAB="${1:-canvas}"
+exec env SONARA_SETTINGS_TAB="$TAB" QT_LOGGING_RULES="qt.qpa.wayland.textinput=false" quickshell -p "$HOME/.config/sonara-settings"

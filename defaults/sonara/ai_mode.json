@@ -1,0 +1,7 @@
+{
+  "mode": "normal",
+  "unloadOnBattery": true,
+  "ollamaUrl": "http://127.0.0.1:11434",
+  "ollamaTextModel": "",
+  "ollamaVisionModel": ""
+}

@@ -1,0 +1,43 @@
+[config]
+reload_apps = true
+
+[templates.hyprland]
+input_path = "~/.config/matugen/templates/colors.lua"
+output_path = "~/.config/hypr/colors.lua"
+post_hook = "hyprctl reload >/dev/null 2>&1"
+
+[templates.ags]
+input_path = "~/.config/matugen/templates/colors.scss"
+output_path = "~/.cache/sonara/colors.scss"
+
+[templates.fish]
+input_path = "~/.config/matugen/templates/colors.fish"
+output_path = "~/.config/fish/colors.fish"
+post_hook = "command -v fish >/dev/null && fish -c 'source ~/.config/fish/colors.fish' || true"
+
+[templates.rofi]
+input_path = "~/.config/matugen/templates/rofi-colors.rasi"
+output_path = "~/.config/rofi/colors.rasi"
+
+
+[templates.mako]
+input_path = "~/.config/matugen/templates/mako-config"
+output_path = "~/.config/mako/config"
+post_hook = 'makoctl reload >/dev/null 2>&1; p=$(basename "$(readlink -f ~/.config/quickshell/profiles/active 2>/dev/null || readlink -f ~/.config/quickshell 2>/dev/null)"); makoctl mode -r quad-frame >/dev/null 2>&1; makoctl mode -r flux-dial >/dev/null 2>&1; makoctl mode -r chroma-stack >/dev/null 2>&1; case "$p" in quad-frame|flux-dial|chroma-stack) makoctl mode -a "$p" >/dev/null 2>&1 ;; esac'
+
+[templates.qt6ct]
+input_path = '~/.config/matugen/templates/qt6ct-colors.conf'
+output_path = '~/.config/qt6ct/colors/matugen.conf'
+
+[templates.kdeglobals]
+input_path = '~/.config/matugen/templates/kdeglobals'
+output_path = '~/.config/kdeglobals'
+
+[templates.kdecolors]
+input_path = '~/.config/matugen/templates/kde-colors'
+output_path = '~/.local/share/color-schemes/MatugenCyberpunk.colors'
+post_hook = 'touch ~/.config/qt6ct/qt6ct.conf ~/.config/kdeglobals ~/.local/share/color-schemes/MatugenCyberpunk.colors && gdbus emit --session --object-path /KGlobalSettings --signal org.kde.KGlobalSettings.notifyChange 0 0 >/dev/null 2>&1 && gdbus emit --session --object-path /KIconLoader --signal org.kde.KIconLoader.iconChanged 0 0 >/dev/null 2>&1'
+
+[templates.hyprlock]
+input_path = "~/.config/matugen/templates/hyprlock-colors.conf"
+output_path = "~/.config/hypr/hyprlock-colors.conf"

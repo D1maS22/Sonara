@@ -1,0 +1,13 @@
+{
+  "activeProfile": "chroma-stack",
+  "wsMode": "grid",
+  "frameAmbi": true,
+  "cornerGlueEnabled": true,
+  "meterMode": "battery",
+  "barPos": "bottom",
+  "drawerSide": "right",
+  "powerAdaptiveHz": true,
+  "powerVrr": true,
+  "powerEcoEffects": true,
+  "powerEcoPauseMedia": true
+}

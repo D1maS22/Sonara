@@ -1,0 +1,4 @@
+singleton MaterialTheme 1.0 MaterialTheme.qml
+Profile 1.0 Profile.qml
+DiagStage 1.0 DiagStage.qml
+DiagHubs 1.0 DiagHubs.qml

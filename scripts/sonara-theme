@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_DIR="$HOME/.config/quickshell-profiles"
-LINK_PATH="$HOME/.config/quickshell"
+BASE_DIR="$HOME/.config/quickshell/profiles"
+LINK_PATH="$BASE_DIR/active"
 PROFILE="${1:-}"
 
 if [ -z "$PROFILE" ]; then
-    echo "Доступные профили Sonara:"
+    echo "Available Sonara profiles:"
     ACTIVE="$(readlink -f "$LINK_PATH" 2>/dev/null || true)"
     for d in "$BASE_DIR"/*; do
         [ -d "$d" ] || continue
         name="$(basename "$d")"
+        [ "$name" = "active" ] && continue
         if [ "$(readlink -f "$d")" = "$ACTIVE" ]; then
-            echo " * $name (активен)"
+            echo " * $name (active)"
         else
             echo "   $name"
         fi
@@ -22,19 +23,78 @@ fi
 
 TARGET="$BASE_DIR/$PROFILE"
 if [ ! -d "$TARGET" ]; then
-    echo "Ошибка: профиль '$PROFILE' не найден в $BASE_DIR" >&2
+    echo "Error: profile '$PROFILE' not found in $BASE_DIR" >&2
     exit 1
 fi
 
-pkill -x quickshell 2>/dev/null || true
-for _ in $(seq 1 40); do
-    pgrep -x quickshell >/dev/null || break
-    sleep 0.05
-done
+printf '0' > /tmp/qs_drawer_w
 
-rm -rf "$LINK_PATH"
-ln -s "$TARGET" "$LINK_PATH"
+if command -v makoctl >/dev/null 2>&1; then
+    for m in qs-hide dnd quad-frame flux-dial chroma-stack; do
+        makoctl mode -r "$m" >/dev/null 2>&1 || true
+    done
+    case "$PROFILE" in
+        quad-frame|flux-dial|chroma-stack)
+            makoctl mode -a "$PROFILE" >/dev/null 2>&1 || true
+            ;;
+    esac
+fi
 
-nohup quickshell >/tmp/quickshell.log 2>&1 &
-disown || true
-echo "Sonara переключена на профиль: $PROFILE"
+python3 - "$PROFILE" <<'PY' 2>/dev/null || true
+import json, os, sys
+p = os.path.expanduser("~/.config/sonara/state.json")
+os.makedirs(os.path.dirname(p), exist_ok=True)
+try:
+    d = json.load(open(p, encoding="utf-8"))
+    if not isinstance(d, dict):
+        d = {}
+except Exception:
+    d = {}
+d["activeProfile"] = sys.argv[1]
+tmp = p + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(d, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+os.replace(tmp, p)
+PY
+
+ln -sfn "$TARGET" "$LINK_PATH"
+
+# Останавливаем только основную оболочку quickshell, не трогая окно sonara-settings
+SHELL_PIDS=()
+while read -r pid; do
+    [ -n "$pid" ] || continue
+    if [ -r "/proc/$pid/cmdline" ]; then
+        cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+        case "$cmdline" in
+            *sonara-settings*) ;;
+            *) SHELL_PIDS+=("$pid") ;;
+        esac
+    fi
+done < <(pgrep -x quickshell 2>/dev/null || true)
+
+if [ "${#SHELL_PIDS[@]}" -gt 0 ]; then
+    kill "${SHELL_PIDS[@]}" 2>/dev/null || true
+fi
+
+pkill -x sonara-bridged 2>/dev/null || true
+pkill -f "qs_bridge.py" 2>/dev/null || true
+
+if [ "${#SHELL_PIDS[@]}" -gt 0 ]; then
+    for _ in $(seq 1 80); do
+        alive=0
+        for pid in "${SHELL_PIDS[@]}"; do
+            if kill -0 "$pid" 2>/dev/null; then
+                alive=1
+                break
+            fi
+        done
+        [ "$alive" -eq 0 ] && break
+        sleep 0.015
+    done
+    for pid in "${SHELL_PIDS[@]}"; do
+        kill -9 "$pid" 2>/dev/null || true
+    done
+fi
+
+env QT_LOGGING_RULES="qt.qpa.wayland.textinput=false" setsid -f quickshell >/tmp/quickshell.log 2>&1

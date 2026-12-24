@@ -1,0 +1,6 @@
+singleton AppState 1.0 AppState.qml
+CanvasWallpaper 1.0 CanvasWallpaper.qml
+NetOverlay 1.0 NetOverlay.qml
+KeyHud 1.0 KeyHud.qml
+WsTransition 1.0 WsTransition.qml
+NitraAura 1.0 NitraAura.qml

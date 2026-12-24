@@ -1,0 +1,19 @@
+{
+  "name": "Sonara",
+  "badge": "{S}",
+  "user_name": "auto",
+  "user_handle": "auto",
+  "machine_name": "auto",
+  "lang": "auto",
+  "live_voice": "Aoede",
+  "tts_rate": "+8%",
+  "tts_voices": {
+    "en": "en-US-AvaNeural",
+    "ru": "ru-RU-SvetlanaNeural",
+    "uk": "uk-UA-PolinaNeural",
+    "ja": "ja-JP-NanamiNeural",
+    "ko": "ko-KR-SunHiNeural",
+    "tr": "tr-TR-EmelNeural",
+    "zh_TW": "zh-TW-HsiaoChenNeural"
+  }
+}

@@ -3,34 +3,71 @@ set -euo pipefail
 
 IMG="${1:-}"
 if [ -z "$IMG" ] || [ ! -f "$IMG" ]; then
-    echo "Использование: sonara-wallpaper /путь/к/обоям.(jpg|png|webp|mp4)" >&2
+    echo "Usage: sonara-wallpaper /path/to/wallpaper.(jpg|png|webp|mp4|mkv|webm)" >&2
     exit 1
 fi
 
 pkill -x mpvpaper 2>/dev/null || true
+rm -f "$HOME/.cache/qs_canvas_wp" /tmp/mpvpaper.sock
 MATUGEN_SRC="$IMG"
 
 if [[ "${IMG,,}" =~ \.(mp4|mkv|webm|mov)$ ]]; then
-    MATUGEN_SRC="/tmp/qs_wall_frame.jpg"
+    printf 'vid\n%s\n' "$IMG" > /tmp/qs_wp_current
+
+    base="$(basename "$IMG")"
+    stem="${base%.*}"
+    mkdir -p /tmp/qs_wall_frames
+    MATUGEN_SRC="/tmp/qs_wall_frames/${stem}.jpg"
+
     rm -f "$MATUGEN_SRC"
-    ffmpeg -y -loglevel error -ss 00:00:01 -i "$IMG" -frames:v 1 -q:v 2 "$MATUGEN_SRC" ||         ffmpeg -y -loglevel error -i "$IMG" -frames:v 1 -q:v 2 "$MATUGEN_SRC"
-    if command -v awww >/dev/null 2>&1; then
+    if command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -y -loglevel error -ss 00:00:01 -i "$IMG" -frames:v 1 -q:v 2 "$MATUGEN_SRC" || \
+            ffmpeg -y -loglevel error -i "$IMG" -frames:v 1 -q:v 2 "$MATUGEN_SRC" || true
+    fi
+
+    if command -v awww >/dev/null 2>&1 && [ -f "$MATUGEN_SRC" ]; then
+        awww query >/dev/null 2>&1 || (setsid -f awww-daemon >/dev/null 2>&1; sleep 0.3)
         awww img "$MATUGEN_SRC" --transition-type none || true
     fi
-    mpvpaper -f -p -o "no-audio --loop=inf --panscan=1.0 --hwdec=auto --input-ipc-server=/tmp/mpvpaper.sock" '*' "$IMG" &
-    printf 'vid\n%s\n' "$IMG" > /tmp/qs_wp_current
-else
-    if command -v awww >/dev/null 2>&1; then
-        awww query >/dev/null 2>&1 || (awww-daemon >/dev/null 2>&1 & sleep 0.3)
-        awww img "$IMG" --transition-type wipe --transition-duration 1.5 || true
+
+    loop_opt="--loop-file=inf"
+    [ -f /tmp/qs_wp_auto ] && loop_opt="--loop-file=no"
+
+    mpv_opts="$loop_opt --keep-open=yes --panscan=1.0 --hwdec=auto --volume=60 --input-ipc-server=/tmp/mpvpaper.sock"
+    [ -f /tmp/qs_wp_muted ] && mpv_opts="$mpv_opts --mute=yes"
+
+    if command -v mpvpaper >/dev/null 2>&1; then
+        mpvpaper -f -p -o "$mpv_opts" '*' "$IMG" >/dev/null 2>&1 || true
     fi
+else
     printf 'img\n%s\n' "$IMG" > /tmp/qs_wp_current
+    if command -v awww >/dev/null 2>&1; then
+        awww query >/dev/null 2>&1 || (setsid -f awww-daemon >/dev/null 2>&1; sleep 0.3)
+        awww img "$IMG" --transition-type wipe --transition-duration 2 || true
+    fi
 fi
 
-if command -v matugen >/dev/null 2>&1; then
+if command -v matugen >/dev/null 2>&1 && [ -f "$MATUGEN_SRC" ]; then
     matugen image "$MATUGEN_SRC" -m dark --prefer saturation >/dev/null 2>&1 || true
+fi
+
+# Обновляем темы Qt6/KDE, если файлы существуют
+for f in "$HOME/.config/qt6ct/qt6ct.conf" "$HOME/.config/kdeglobals" "$HOME/.local/share/color-schemes/MatugenCyberpunk.colors"; do
+    [ -f "$f" ] && touch "$f" 2>/dev/null || true
+done
+if command -v gdbus >/dev/null 2>&1; then
+    gdbus emit --session --object-path /KGlobalSettings --signal org.kde.KGlobalSettings.notifyChange 0 0 >/dev/null 2>&1 || true
+    gdbus emit --session --object-path /KIconLoader --signal org.kde.KIconLoader.iconChanged 0 0 >/dev/null 2>&1 || true
 fi
 
 hyprctl reload >/dev/null 2>&1 || true
 makoctl reload >/dev/null 2>&1 || true
+
+if command -v fish >/dev/null 2>&1 && [ -f "$HOME/.config/fish/colors.fish" ]; then
+    fish -c 'source ~/.config/fish/colors.fish' >/dev/null 2>&1 || true
+fi
+
+if ! pgrep -x quickshell >/dev/null 2>&1; then
+    env QT_LOGGING_RULES="qt.qpa.wayland.textinput=false" setsid -f quickshell >/tmp/quickshell.log 2>&1
+fi
 printf 'refresh_fast' > /tmp/qs_bridge_cmd

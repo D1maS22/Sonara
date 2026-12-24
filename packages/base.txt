@@ -1,4 +1,18 @@
-# Композитор, оболочка и Wayland-база
+# Build toolchain & native daemon dependencies (sonara-bridged + nitrad)
+base-devel
+cmake
+pkgconf
+wayland
+wayland-protocols
+nlohmann-json
+sqlite
+curl
+openssl
+boost
+libpulse
+systemd-libs
+
+# Compositor, lockscreen & Wayland portals
 hyprland
 hyprlock
 xdg-desktop-portal-hyprland
@@ -6,11 +20,12 @@ xdg-desktop-portal-gtk
 polkit-gnome
 uwsm
 
-# Аудио, сеть, питание, Bluetooth
+# Audio, network, power & Bluetooth
 pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+playerctl
 networkmanager
 network-manager-applet
 bluez
@@ -19,13 +34,14 @@ blueman
 power-profiles-daemon
 brightnessctl
 
-# Визуал, уведомления, терминал, шрифты и утилиты моста
+# Desktop apps, fonts & helpers
 kitty
 mako
 libnotify
 rofi-wayland
 dolphin
 fish
+less
 grim
 slurp
 wl-clipboard
@@ -38,6 +54,9 @@ python
 qt6-wayland
 qt6-svg
 qt6ct
+breeze
+breeze-icons
+adw-gtk-theme
 ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji
