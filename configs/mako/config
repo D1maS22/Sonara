@@ -20,10 +20,10 @@ default-timeout=6000
 ignore-timeout=0
 
 # Цвета в тон системы
-background-color=#141218e6
-text-color=#e6e0e8
-border-color=#d0bcfe
-progress-color=source #d0bcfe
+background-color=#161216e6
+text-color=#e9e0e5
+border-color=#ffe8fd
+progress-color=source #ffe8fd
 
 # Раздел для срочных уведомлений (Urgent)
 [urgency=high]
@@ -33,8 +33,8 @@ default-timeout=0
 
 # Раздел для тихих/низких уведомлений (Low)
 [urgency=low]
-border-color=#948f99
-text-color=#948f99
+border-color=#998d97
+text-color=#998d97
 default-timeout=3000
 
 # Тихий режим, когда открыта правая боковая панель бара
@@ -55,13 +55,13 @@ margin=68,34,0,0
 [mode=flux-dial]
 background-color=#0c0e18c2
 border-size=2
-border-color=#d0bcfe
+border-color=#ffe8fd
 border-radius=20
 margin=54,18,0,0
 
 # 100% непрозрачный безрамочный Material 3 для chroma-stack
 [mode=chroma-stack]
-background-color=#262430ff
+background-color=#2d292dff
 border-size=0
 border-color=#00000000
 border-radius=18

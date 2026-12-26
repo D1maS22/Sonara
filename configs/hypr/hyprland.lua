@@ -106,6 +106,7 @@ end)
 --------------------------------------------------------------------------------
 hl.env("XDG_SESSION_TYPE", "wayland")
 pcall(require, "gpu")
+hl.env("PATH", (os.getenv("HOME") or "") .. "/.local/bin:" .. (os.getenv("PATH") or ""))
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 hl.env("GTK_THEME", "adw-gtk3-dark")
 hl.env("XCURSOR_SIZE", "24")
@@ -122,6 +123,53 @@ hl.env("QT_LOGGING_RULES", "qt.qpa.wayland.textinput=false")
 --------------------------------------------------------------------------------
 -- 4. АВТОЗАПУСК (AUTOSTART)
 --------------------------------------------------------------------------------
+local function sonara_ai_daemon()
+    local home = os.getenv("HOME") or ""
+    local d = ""
+    if io and io.open then
+        local pf = io.open(home .. "/.local/share/nitra/persona.json", "r")
+        if pf then
+            local body = pf:read("*a") or ""
+            pf:close()
+            local m = body:match('"daemon_name"%s*:%s*"([^"]+)"')
+            if m and m ~= "" and m ~= "auto" then d = m end
+        end
+        if d == "" then
+            local hf = io.open("/etc/hostname", "r")
+            if hf then
+                local h = (hf:read("*l") or ""):match("^%s*([%w_-]+)")
+                hf:close()
+                if h then
+                    local low = h:lower()
+                    if low ~= "" and low ~= "localhost" and low ~= "archlinux" and low ~= "archiso" and low ~= "arch" and low ~= "linux" and low ~= "unknown" then
+                        d = (low:sub(-1) == "d") and low or (low .. "d")
+                    end
+                end
+            end
+        end
+    end
+    if d == "" then d = "sonarad" end
+    for _, p in ipairs({ home .. "/.local/bin/" .. d, scripts_dir .. "/" .. d, scripts_dir .. "/sonarad" }) do
+        local tf = io and io.open and io.open(p, "r")
+        if tf then tf:close(); return p end
+    end
+    return d
+end
+
+local function sonara_ai_enabled()
+    if io and io.open then
+        local f = io.open((os.getenv("HOME") or "") .. "/.config/sonara/state.json", "r")
+        if f then
+            local body = f:read("*a") or ""
+            f:close()
+            if body:match(string.char(34) .. "aiEnabled" .. string.char(34) .. "%s*:%s*false") then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 hl.on("hyprland.start", function()
     hl.exec_cmd(
         "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORM PATH XDG_DATA_DIRS"
@@ -144,7 +192,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("blueman-applet")
     hl.exec_cmd("wl-paste --type text --watch cliphist store -max-items 100")
     hl.exec_cmd("wl-paste --type image --watch cliphist store -max-items 100")
-    hl.exec_cmd(scripts_dir .. "/nitrad")
+    if sonara_ai_enabled() then hl.exec_cmd(sonara_ai_daemon()) end
 end)
 
 --------------------------------------------------------------------------------
@@ -488,6 +536,10 @@ hl.bind(mainMod .. " + J",
     hud_key("SUPER + J", "Поворот сплита", function() hl.dispatch(hl.dsp.layout("togglesplit")) end))
 hl.bind(mainMod .. " + G", hud_key("SUPER + G", "Steam", function() hl.exec_cmd("steam") end))
 hl.bind(mainMod .. " + W", hud_key("SUPER + W", "Zen Browser", function() hl.exec_cmd("zen-browser") end))
+-- sonara-theme-picker
+hl.bind(mainMod .. " + T", function()
+    hud_send("submap_enter", "themes", "SUPER + T:Выбор профиля")
+end)
 hl.bind(mainMod .. " + SHIFT + S", hud_key("SUPER + SHIFT + S", "Скриншот области", function()
     hl.exec_cmd("bash -c 'geom=$(slurp) && [ -n \"$geom\" ] && grim -g \"$geom\" - | wl-copy -t image/png'")
 end))
@@ -519,11 +571,8 @@ hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = tr
 hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
 
-    { repeating = true, locked = true })
-    { repeating = true, locked = true })
-
 -- Голосовая связь Nitra (кнопка NitroSense / XF86Presentation)
--- Без дублирующих hud_send: статус остановки отдают nitra_voice.sh и nitrad
+-- Без дублирующих hud_send: статус остановки отдают nitra_voice.sh и ИИ-демон
 local function toggle_voice_submap()
     local f_ptt = io.open("/tmp/nitra_voice.pid", "r")
     if f_ptt then f_ptt:close(); hl.exec_cmd(scripts_dir .. "/nitra_voice.sh ptt_stop"); return end
@@ -534,6 +583,7 @@ local function toggle_voice_submap()
 end
 hl.bind(mainMod .. " + N", toggle_voice_submap, { locked = true })
 hl.bind("XF86Presentation", function()
+    if not sonara_ai_enabled() then return end
     local f_ptt = io.open("/tmp/nitra_voice.pid", "r")
     if f_ptt then
         f_ptt:close()
@@ -579,31 +629,8 @@ hl.bind("ALT + E", hud_key("ALT + E", "Раскладка EN", function() hl.exe
 hl.bind("ALT + U", hud_key("ALT + U", "Раскладка UA", function() hl.exec_cmd("hyprctl switchxkblayout all 1") end))
 hl.bind("ALT + R", hud_key("ALT + R", "Раскладка RU", function() hl.exec_cmd("hyprctl switchxkblayout all 2") end))
 
-local function power_pick(key, label, cmd)
-    return function()
-        hud_send("submap_pick", "sys_power", key .. ":" .. label)
-        hl.dispatch(hl.dsp.submap("reset"))
-        hl.exec_cmd("bash -c 'sleep 0.35; " .. cmd .. "'")
-    end
-end
-
 hl.bind(mainMod .. " + S", function()
     hud_send("submap_enter", "sys_power", "SUPER + S:Питание системы")
-    hl.dispatch(hl.dsp.submap("sys_power"))
 end)
 
-hl.define_submap("sys_power", function()
-    hl.bind("D", power_pick("D", "Выключение", "systemctl poweroff"))
-    hl.bind("S", power_pick("S", "Сон", "systemctl suspend"))
-    hl.bind("R", power_pick("R", "Перезагрузка", "systemctl reboot"))
-    hl.bind("L", power_pick("L", "Блокировка", "hyprlock"))
-    hl.bind("escape", function()
-        hud_send("submap_exit", "sys_power", "")
-        hl.dispatch(hl.dsp.submap("reset"))
-    end)
-    hl.bind("catchall", function()
-        hud_send("submap_exit", "sys_power", "")
-        hl.dispatch(hl.dsp.submap("reset"))
-    end)
-end)
 

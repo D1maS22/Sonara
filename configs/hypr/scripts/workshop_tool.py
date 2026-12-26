@@ -123,7 +123,7 @@ BUILTIN_MANIFESTS: dict[str, dict[str, Any]] = {
         "id": "constellation",
         "version": "1.0.0",
         "author": "D1maS22",
-        "title": {"ru": "Нейросеть", "en": "Constellation", "uk": "Нейромережа"},
+        "title": {"ru": "Созвездия", "en": "Constellation", "uk": "Сузір'я"},
         "description": {
             "ru": "Интерактивная звёздная сеть узлов, реагирующая на курсор и звук.",
             "en": "Interactive constellation graph reacting to cursor and audio.",

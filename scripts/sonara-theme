@@ -60,6 +60,13 @@ PY
 
 ln -sfn "$TARGET" "$LINK_PATH"
 
+# sonara-hyprlock-sync
+if [ -x "$HOME/.config/hypr/scripts/sonara-lock-info" ]; then
+    "$HOME/.config/hypr/scripts/sonara-lock-info" switch "$PROFILE" >/dev/null 2>&1 || true
+elif [ -f "$HOME/.config/hypr/hyprlock/${PROFILE}.conf" ]; then
+    ln -sfn "$HOME/.config/hypr/hyprlock/${PROFILE}.conf" "$HOME/.config/hypr/hyprlock/active.conf"
+fi
+
 # Останавливаем только основную оболочку quickshell, не трогая окно sonara-settings
 SHELL_PIDS=()
 while read -r pid; do

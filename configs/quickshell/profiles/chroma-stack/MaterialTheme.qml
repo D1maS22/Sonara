@@ -97,6 +97,10 @@ Scope {
         }
         let s = max > 1e-5 ? (d / max) : 0.0
         let v = max
+        if (s < 0.08) {
+            const mv = clamp01(deg > 0 ? v * 0.80 : v * 0.64)
+            return Qt.rgba(mv, mv, mv, 1.0)
+        }
 
         h = (h + deg + 360.0) % 360.0
         s = clamp01(Math.max(0.42, s * (satMul !== undefined ? satMul : 1.18)))
@@ -211,6 +215,135 @@ Scope {
             ctx.stroke()
             if (i === n) {
                 ctx.fillStyle = "rgba(0,0,0," + (peakAlpha * 0.40).toFixed(4) + ")"
+                ctx.fill()
+            }
+        }
+        ctx.restore()
+    }
+
+    function tracePoly(ctx, pts) {
+        const n = pts.length
+        if (n < 3) return
+        ctx.beginPath()
+        for (let i = 0; i < n; i++) {
+            const prev = pts[(i - 1 + n) % n]
+            const cur = pts[i]
+            const next = pts[(i + 1) % n]
+            const dx1 = prev[0] - cur[0], dy1 = prev[1] - cur[1]
+            const dx2 = next[0] - cur[0], dy2 = next[1] - cur[1]
+            const l1 = Math.sqrt(dx1 * dx1 + dy1 * dy1) || 1.0
+            const l2 = Math.sqrt(dx2 * dx2 + dy2 * dy2) || 1.0
+            const r = Math.min(cur[2] || 0, l1 * 0.45, l2 * 0.45)
+            const p1x = cur[0] + (dx1 / l1) * r
+            const p1y = cur[1] + (dy1 / l1) * r
+            const p2x = cur[0] + (dx2 / l2) * r
+            const p2y = cur[1] + (dy2 / l2) * r
+            if (i === 0) ctx.moveTo(p1x, p1y)
+            else ctx.lineTo(p1x, p1y)
+            if (r > 0.2) ctx.quadraticCurveTo(cur[0], cur[1], p2x, p2y)
+        }
+        ctx.closePath()
+    }
+
+    function traceCornerSlab(ctx, corner, ox, oy, w, h, armT, rOut, rIn, cut) {
+        const t = armT
+        const c = Math.max(4, Math.min(cut || 12, t * 0.65))
+        const x0 = ox, y0 = oy, x1 = ox + w, y1 = oy + h
+        let pts
+        if (corner === "tl") {
+            pts = [
+                [x0, y0, rOut],
+                [x1, y0, 3],
+                [x1 - c, y0 + t, 4],
+                [x0 + t, y0 + t, rIn],
+                [x0 + t, y1 - c, 4],
+                [x0, y1, 3]
+            ]
+        } else if (corner === "br") {
+            pts = [
+                [x1, y1, rOut],
+                [x0, y1, 3],
+                [x0 + c, y1 - t, 4],
+                [x1 - t, y1 - t, rIn],
+                [x1 - t, y0 + c, 4],
+                [x1, y0, 3]
+            ]
+        } else if (corner === "bl") {
+            pts = [
+                [x0, y1, rOut],
+                [x0, y0, 3],
+                [x0 + t, y0 + c, 4],
+                [x0 + t, y1 - t, rIn],
+                [x1 - c, y1 - t, 4],
+                [x1, y1, 3]
+            ]
+        } else {
+            pts = [
+                [x1, y0, rOut],
+                [x1, y1, 3],
+                [x1 - t, y1 - c, 4],
+                [x1 - t, y0 + t, rIn],
+                [x0 + c, y0 + t, 4],
+                [x0, y0, 3]
+            ]
+        }
+        tracePoly(ctx, pts)
+    }
+
+    function drawCornerSlabShadow(ctx, corner, ox, oy, w, h, armT, rOut, rIn, cut, dx, dy, maxSpread, peakAlpha, layers) {
+        const n = layers || 7
+        ctx.save()
+        ctx.lineJoin = "round"
+        for (let k = n; k >= 1; k--) {
+            const u = (k - 0.5) / n
+            const a = peakAlpha * Math.pow(1.0 - u, 1.85)
+            traceCornerSlab(ctx, corner, ox + dx, oy + dy, w, h, armT, rOut, rIn, cut)
+            ctx.strokeStyle = "rgba(0,0,0," + a.toFixed(4) + ")"
+            ctx.lineWidth = u * maxSpread * 2.0
+            ctx.stroke()
+            if (k === n) {
+                ctx.fillStyle = "rgba(0,0,0," + (peakAlpha * 0.42).toFixed(4) + ")"
+                ctx.fill()
+            }
+        }
+        ctx.restore()
+    }
+
+    function traceDecoSlab(ctx, isTL, ox, oy, w, h, armT, rOut, rIn, cut) {
+        traceCornerSlab(ctx, isTL ? "tl" : "br", ox, oy, w, h, armT, rOut, rIn, cut)
+    }
+
+    function drawDecoSlabShadow(ctx, isTL, ox, oy, w, h, armT, rOut, rIn, cut, dx, dy, maxSpread, peakAlpha, layers) {
+        drawCornerSlabShadow(ctx, isTL ? "tl" : "br", ox, oy, w, h, armT, rOut, rIn, cut, dx, dy, maxSpread, peakAlpha, layers)
+    }
+
+    function traceChamferBox(ctx, x, y, w, h, cTL, cTR, cBR, cBL, rSoft) {
+        const rs = rSoft !== undefined ? rSoft : 4
+        const pts = []
+        if (cTL > 0) { pts.push([x, y + cTL, rs]); pts.push([x + cTL, y, rs]) }
+        else pts.push([x, y, 0])
+        if (cTR > 0) { pts.push([x + w - cTR, y, rs]); pts.push([x + w, y + cTR, rs]) }
+        else pts.push([x + w, y, 0])
+        if (cBR > 0) { pts.push([x + w, y + h - cBR, rs]); pts.push([x + w - cBR, y + h, rs]) }
+        else pts.push([x + w, y + h, 0])
+        if (cBL > 0) { pts.push([x + cBL, y + h, rs]); pts.push([x, y + h - cBL, rs]) }
+        else pts.push([x, y + h, 0])
+        tracePoly(ctx, pts)
+    }
+
+    function drawChamferBoxShadow(ctx, x, y, w, h, cTL, cTR, cBR, cBL, dx, dy, maxSpread, peakAlpha, layers) {
+        const n = layers || 9
+        ctx.save()
+        ctx.lineJoin = "round"
+        for (let k = n; k >= 1; k--) {
+            const u = (k - 0.5) / n
+            const a = peakAlpha * Math.pow(1.0 - u, 1.9)
+            traceChamferBox(ctx, x + dx, y + dy, w, h, cTL, cTR, cBR, cBL, 5)
+            ctx.strokeStyle = "rgba(0,0,0," + a.toFixed(4) + ")"
+            ctx.lineWidth = u * maxSpread * 2.0
+            ctx.stroke()
+            if (k === n) {
+                ctx.fillStyle = "rgba(0,0,0," + (peakAlpha * 0.42).toFixed(4) + ")"
                 ctx.fill()
             }
         }

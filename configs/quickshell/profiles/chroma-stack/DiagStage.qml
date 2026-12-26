@@ -22,8 +22,9 @@ PanelWindow {
     visible: !AppState.inFullscreen
 
     // Геометрия L-углов: в тишине — компактно по тексту; при звуке — плечи вытягиваются под волну
-    readonly property int armT: 32
+    readonly property int armT: 30
     readonly property int edgeInset: 6
+    readonly property int activeInset: 0
     readonly property int blArmH: 132
     readonly property int trArmH: 146
     readonly property int cavaExtraW: 118
@@ -47,6 +48,8 @@ PanelWindow {
     onAudioStretchChanged: {
         if (blCanvas.available && !MaterialTheme.blOpen) blCanvas.requestPaint()
         if (trCanvas.available && !MaterialTheme.trOpen) trCanvas.requestPaint()
+        if (tlCanvas.available) tlCanvas.requestPaint()
+        if (brCanvas.available) brCanvas.requestPaint()
     }
 
     Timer {
@@ -353,27 +356,27 @@ PanelWindow {
 
     Item {
         id: blHitV
-        x: blCorner.x; y: blCorner.y
-        width: !MaterialTheme.blOpen ? (stageWin.armT + 4) : 0
-        height: !MaterialTheme.blOpen ? stageWin.blArmH : 0
+        x: blCorner.x; y: blCorner.y + Math.floor(blCorner.height - blCorner.outerH)
+        width: !MaterialTheme.blOpen ? (stageWin.armT + 14) : 0
+        height: !MaterialTheme.blOpen ? Math.ceil(blCorner.outerH) : 0
     }
     Item {
         id: blHitH
-        x: blCorner.x; y: blCorner.y + stageWin.blArmH - stageWin.armT - 2
-        width: !MaterialTheme.blOpen ? Math.ceil(blCorner.curArmW) : 0
-        height: !MaterialTheme.blOpen ? (stageWin.armT + 4) : 0
+        x: blCorner.x; y: blCorner.y + blCorner.height - stageWin.armT - 12
+        width: !MaterialTheme.blOpen ? Math.ceil(blCorner.outerW) : 0
+        height: !MaterialTheme.blOpen ? (stageWin.armT + 14) : 0
     }
     Item {
         id: trHitH
-        x: trCorner.x + Math.floor(trCorner.width - trCorner.curArmW); y: trCorner.y
-        width: !MaterialTheme.trOpen ? Math.ceil(trCorner.curArmW) : 0
-        height: !MaterialTheme.trOpen ? (stageWin.armT + 4) : 0
+        x: trCorner.x + Math.floor(trCorner.width - trCorner.outerW); y: trCorner.y
+        width: !MaterialTheme.trOpen ? Math.ceil(trCorner.outerW) : 0
+        height: !MaterialTheme.trOpen ? (stageWin.armT + 14) : 0
     }
     Item {
         id: trHitV
-        x: trCorner.x + trCorner.width - stageWin.armT - 2; y: trCorner.y
-        width: !MaterialTheme.trOpen ? (stageWin.armT + 4) : 0
-        height: !MaterialTheme.trOpen ? stageWin.trArmH : 0
+        x: trCorner.x + trCorner.width - stageWin.armT - 12; y: trCorner.y
+        width: !MaterialTheme.trOpen ? (stageWin.armT + 14) : 0
+        height: !MaterialTheme.trOpen ? Math.ceil(trCorner.outerH) : 0
     }
 
     property bool blHovered: blHoverV.hovered || blHoverH.hovered
@@ -392,24 +395,27 @@ PanelWindow {
     Timer { id: openTRTimer; interval: 95; onTriggered: if (stageWin.trHovered && !MaterialTheme.trOpen) MaterialTheme.openTR(false) }
 
     // =========================================================================
-    // 1. НИЖНИЙ ЛЕВЫЙ УГОЛ — БУКВА ┗ (BL): компактная в тишине, вытягивается с волной
+    // 1. НИЖНИЙ ЛЕВЫЙ УГОЛ — 3-СЛОЙНАЯ ХРОМА-ПЛАСТИНА ┗ (BL)
     // =========================================================================
     Item {
         id: blCorner
         visible: !MaterialTheme.blOpen
-        x: stageWin.edgeInset
-        y: stageWin.height - height - stageWin.edgeInset
-        width: 268 + stageWin.cavaExtraW
-        height: stageWin.blArmH
+        x: stageWin.activeInset
+        y: stageWin.height - height - stageWin.activeInset
+        width: 288 + stageWin.cavaExtraW + 96
+        height: stageWin.blArmH + 74
 
-        readonly property real compactW: Math.min(264, wsBadge.x + wsBadge.width + 10 + blInfoRow.implicitWidth + 14)
+        readonly property real compactW: Math.min(284, wsBadge.x + wsBadge.width + 10 + blInfoRow.implicitWidth + 24)
         readonly property real curArmW: compactW + stageWin.cavaExtraW * stageWin.audioStretch
         property real hvAnim: stageWin.blHovered ? 1.0 : 0.0
-        Behavior on hvAnim { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on hvAnim { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+
+        readonly property real outerW: curArmW + 68 + 12 * hvAnim
+        readonly property real outerH: stageWin.blArmH + 52 + 10 * hvAnim
+
         onHvAnimChanged: if (blCanvas.available) blCanvas.requestPaint()
         onCurArmWChanged: if (blCanvas.available) blCanvas.requestPaint()
 
-        // Фиксированный GPU-буфер Canvas (0 переаллокаций и мерцания при вытягивании!)
         Canvas {
             id: blCanvas
             readonly property int pad: 18
@@ -423,9 +429,12 @@ PanelWindow {
             property color sd: MaterialTheme.surfaceDeep
             property color accA: MaterialTheme.accentA
             property color accB: MaterialTheme.accentB
+            property color accC: MaterialTheme.accentC
 
             onSbChanged: requestPaint()
             onAccAChanged: requestPaint()
+            onAccBChanged: requestPaint()
+            onAccCChanged: requestPaint()
             onAvailableChanged: if (available) requestPaint()
             Component.onCompleted: requestPaint()
 
@@ -434,53 +443,89 @@ PanelWindow {
                 ctx.reset()
                 ctx.clearRect(0, 0, width, height)
                 const P = pad
-                const w = blCorner.curArmW
-                const h = blCorner.height
-                const t = stageWin.armT
+                const B = P + blCorner.height
+                const hv = blCorner.hvAnim
 
-                MaterialTheme.drawLShadow(ctx, true, P, P, w, h, t, 15, 18, 0, 2, 13, 0.42, 9)
+                const w3 = blCorner.curArmW, h3 = stageWin.blArmH, t3 = stageWin.armT, c3 = 16
+                const w2 = w3 + 34 + 6 * hv, h2 = h3 + 26 + 5 * hv,  t2 = t3 + 6,    c2 = 20
+                const w1 = w3 + 68 + 12 * hv, h1 = h3 + 52 + 10 * hv, t1 = t3 + 12,  c1 = 24
 
-                MaterialTheme.traceLShape(ctx, true, P, P, w, h, t, 15, 18)
-                const g = ctx.createLinearGradient(P, P, P + w, P + h)
-                g.addColorStop(0.0, MaterialTheme.cssRgba(blCorner.hvAnim > 0.3 ? MaterialTheme.tonalContainer : sb2, 1.0))
-                g.addColorStop(0.55, MaterialTheme.cssRgba(sb, 1.0))
-                g.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
-                ctx.fillStyle = g
+                const oy1 = B - h1
+                const oy2 = B - h2
+                const oy3 = B - h3
+
+                // Слой 1 (нижний): сочная цветовая база accentC -> accentB -> accentA
+                MaterialTheme.drawCornerSlabShadow(ctx, "bl", P, oy1, w1, h1, t1, 0, 8, c1, 0, 3, 12, 0.44, 8)
+                MaterialTheme.traceCornerSlab(ctx, "bl", P, oy1, w1, h1, t1, 0, 8, c1)
+                const g1 = ctx.createLinearGradient(P, oy1, P + w1, B)
+                g1.addColorStop(0.0, MaterialTheme.cssRgba(accC, 1.0))
+                g1.addColorStop(0.55, MaterialTheme.cssRgba(accB, 1.0))
+                g1.addColorStop(1.0, MaterialTheme.cssRgba(accA, 1.0))
+                ctx.fillStyle = g1
                 ctx.fill()
 
-                // Гладкая 2-слойная волна Matugen прямо в теле ┗ без рамки (пик к центру экрана)
+                // Слой 2 (средний): яркий акцент с физической тенью внутри слоя 1
+                ctx.save()
+                MaterialTheme.traceCornerSlab(ctx, "bl", P, oy1, w1, h1, t1, 0, 8, c1)
+                ctx.clip()
+                MaterialTheme.drawCornerSlabShadow(ctx, "bl", P, oy2, w2, h2, t2, 0, 7, c2, 2, -2, 9, 0.54, 7)
+                ctx.restore()
+
+                MaterialTheme.traceCornerSlab(ctx, "bl", P, oy2, w2, h2, t2, 0, 7, c2)
+                const g2 = ctx.createLinearGradient(P, B, P + w2, oy2)
+                g2.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
+                g2.addColorStop(1.0, MaterialTheme.cssRgba(MaterialTheme.mixOpaque(accB, MaterialTheme.ink, 0.14), 1.0))
+                ctx.fillStyle = g2
+                ctx.fill()
+
+                // Слой 3 (верхний): тёмная функциональная бронепластина с тенью внутри слоя 2
+                ctx.save()
+                MaterialTheme.traceCornerSlab(ctx, "bl", P, oy2, w2, h2, t2, 0, 7, c2)
+                ctx.clip()
+                MaterialTheme.drawCornerSlabShadow(ctx, "bl", P, oy3, w3, h3, t3, 0, 6, c3, 2, -2, 7, 0.58, 6)
+                ctx.restore()
+
+                MaterialTheme.traceCornerSlab(ctx, "bl", P, oy3, w3, h3, t3, 0, 6, c3)
+                const g3 = ctx.createLinearGradient(P, oy3, P + w3, B)
+                g3.addColorStop(0.0, MaterialTheme.cssRgba(hv > 0.3 ? MaterialTheme.tonalContainer : sb2, 1.0))
+                g3.addColorStop(0.55, MaterialTheme.cssRgba(sb, 1.0))
+                g3.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
+                ctx.fillStyle = g3
+                ctx.fill()
+
+                // Гладкая 2-слойная волна Matugen внутри скошенного тела ┗
                 if (stageWin.audioStretch > 0.05) {
-                    const rx = P + blCorner.compactW - 6
-                    const rw = Math.max(0, (P + w) - rx)
-                    const ry = P + h - t
+                    const rx = P + blCorner.compactW - 14
+                    const rw = Math.max(0, (P + w3) - rx)
+                    const ry = B - t3
                     ctx.save()
-                    MaterialTheme.traceLShape(ctx, true, P, P, w, h, t, 15, 18)
+                    MaterialTheme.traceCornerSlab(ctx, "bl", P, oy3, w3, h3, t3, 0, 6, c3)
                     ctx.clip()
-                    stageWin.paintArmWave(ctx, rx, ry, rw, t, true, Math.min(1.0, stageWin.audioStretch * 1.45))
+                    stageWin.paintArmWave(ctx, rx, ry, rw, t3, true, Math.min(1.0, stageWin.audioStretch * 1.45))
                     ctx.restore()
                 }
 
-                if (blCorner.hvAnim > 0.02) {
+                if (hv > 0.02) {
                     ctx.save()
-                    MaterialTheme.traceLShape(ctx, true, P, P, w, h, t, 15, 18)
+                    MaterialTheme.traceCornerSlab(ctx, "bl", P, oy3, w3, h3, t3, 0, 6, c3)
                     ctx.clip()
-                    const gEdge = ctx.createLinearGradient(P, P, P + w, P + h)
+                    const gEdge = ctx.createLinearGradient(P, oy3, P + w3, B)
                     gEdge.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
                     gEdge.addColorStop(1.0, MaterialTheme.cssRgba(accB, 1.0))
                     ctx.strokeStyle = gEdge
-                    ctx.lineWidth = 3.0 * blCorner.hvAnim
+                    ctx.lineWidth = 2.6 * hv
                     ctx.stroke()
                     ctx.restore()
                 }
             }
         }
 
-        // Сгиб ┗: в ленте — кружок 1..9, в сетке — компактная градиентная пилюля с координатами (0 0, -1 -1)
+        // Сгиб ┗: собранный техно-бейдж с координатами или номером стола
         Rectangle {
             id: wsBadge
-            x: 4; y: parent.height - stageWin.armT + 4
+            x: 3; y: parent.height - stageWin.armT + 3
             width: AppState.wsMode === "grid" ? Math.max(36, wsLbl.implicitWidth + 12) : 24
-            height: 24; radius: 12
+            height: 24; radius: 7
             Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -498,16 +543,16 @@ PanelWindow {
             }
         }
 
-        // Вертикальное плечо ┗
+        // Вертикальное плечо ┗ (сдвинуто под 45°-срез верхней пластины)
         Column {
-            x: 0; y: 12
+            x: 0; y: (parent.height - stageWin.blArmH) + 18
             width: stageWin.armT
-            spacing: 10
+            spacing: 8
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: "󰀻"; color: MaterialTheme.accentA; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 15 }
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: AppState.wsMode === "grid" ? "3×3" : "1·9"; color: MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; font.bold: true }
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 6; height: 18; radius: 3
+                width: 5; height: 15; radius: 2.5
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: MaterialTheme.accentC }
                     GradientStop { position: 1.0; color: MaterialTheme.accentA }
@@ -515,7 +560,7 @@ PanelWindow {
             }
         }
 
-        // Горизонтальное плечо ┗: компактные CPU / RAM (не дёргаются при вытягивании волны)
+        // Горизонтальное плечо ┗: CPU / RAM
         Row {
             id: blInfoRow
             x: wsBadge.x + wsBadge.width + 10
@@ -538,7 +583,7 @@ PanelWindow {
         }
 
         Item {
-            x: 0; y: 0; width: stageWin.armT; height: parent.height
+            x: 0; y: parent.height - blCorner.outerH; width: stageWin.armT + 12; height: blCorner.outerH
             HoverHandler { id: blHoverV }
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -555,7 +600,7 @@ PanelWindow {
             }
         }
         Item {
-            x: 0; y: parent.height - stageWin.armT; width: blCorner.curArmW; height: stageWin.armT
+            x: 0; y: parent.height - stageWin.armT - 12; width: blCorner.outerW; height: stageWin.armT + 12
             HoverHandler { id: blHoverH }
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -574,20 +619,24 @@ PanelWindow {
     }
 
     // =========================================================================
-    // 2. ВЕРХНИЙ ПРАВЫЙ УГОЛ — БУКВА ┓ (TR): компактная в тишине, вытягивается влево с волной
+    // 2. ВЕРХНИЙ ПРАВЫЙ УГОЛ — 3-СЛОЙНАЯ ХРОМА-ПЛАСТИНА ┓ (TR)
     // =========================================================================
     Item {
         id: trCorner
         visible: !MaterialTheme.trOpen
-        x: stageWin.width - width - stageWin.edgeInset
-        y: stageWin.edgeInset
-        width: 248 + stageWin.cavaExtraW
-        height: stageWin.trArmH
+        x: stageWin.width - width - stageWin.activeInset
+        y: stageWin.activeInset
+        width: 268 + stageWin.cavaExtraW + 96
+        height: stageWin.trArmH + 74
 
-        readonly property real compactW: Math.min(244, stageWin.armT + 10 + trInfoRow.implicitWidth + 14)
+        readonly property real compactW: Math.min(264, stageWin.armT + 10 + trInfoRow.implicitWidth + 24)
         readonly property real curArmW: compactW + stageWin.cavaExtraW * stageWin.audioStretch
         property real hvAnim: stageWin.trHovered ? 1.0 : 0.0
-        Behavior on hvAnim { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on hvAnim { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+
+        readonly property real outerW: curArmW + 68 + 12 * hvAnim
+        readonly property real outerH: stageWin.trArmH + 52 + 10 * hvAnim
+
         onHvAnimChanged: if (trCanvas.available) trCanvas.requestPaint()
         onCurArmWChanged: if (trCanvas.available) trCanvas.requestPaint()
 
@@ -604,9 +653,12 @@ PanelWindow {
             property color sd: MaterialTheme.surfaceDeep
             property color accA: MaterialTheme.accentA
             property color accB: MaterialTheme.accentB
+            property color accC: MaterialTheme.accentC
 
             onSbChanged: requestPaint()
             onAccAChanged: requestPaint()
+            onAccBChanged: requestPaint()
+            onAccCChanged: requestPaint()
             onAvailableChanged: if (available) requestPaint()
             Component.onCompleted: requestPaint()
 
@@ -615,43 +667,78 @@ PanelWindow {
                 ctx.reset()
                 ctx.clearRect(0, 0, width, height)
                 const P = pad
-                const w = trCorner.curArmW
-                const ox = P + (trCorner.width - w)
-                const h = trCorner.height
-                const t = stageWin.armT
+                const R = P + trCorner.width
+                const hv = trCorner.hvAnim
 
-                MaterialTheme.drawLShadow(ctx, false, ox, P, w, h, t, 15, 18, 0, 2, 13, 0.42, 9)
+                const w3 = trCorner.curArmW, h3 = stageWin.trArmH, t3 = stageWin.armT, c3 = 16
+                const w2 = w3 + 34 + 6 * hv, h2 = h3 + 26 + 5 * hv,  t2 = t3 + 6,    c2 = 20
+                const w1 = w3 + 68 + 12 * hv, h1 = h3 + 52 + 10 * hv, t1 = t3 + 12,  c1 = 24
 
-                MaterialTheme.traceLShape(ctx, false, ox, P, w, h, t, 15, 18)
-                const g = ctx.createLinearGradient(ox + w, P, ox, P + h)
-                g.addColorStop(0.0, MaterialTheme.cssRgba(trCorner.hvAnim > 0.3 ? MaterialTheme.tonalContainer : sb2, 1.0))
-                g.addColorStop(0.55, MaterialTheme.cssRgba(sb, 1.0))
-                g.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
-                ctx.fillStyle = g
+                const ox1 = R - w1
+                const ox2 = R - w2
+                const ox3 = R - w3
+
+                // Слой 1 (нижний): сочная цветовая база accentA -> accentB -> accentC
+                MaterialTheme.drawCornerSlabShadow(ctx, "tr", ox1, P, w1, h1, t1, 0, 8, c1, 0, 3, 12, 0.44, 8)
+                MaterialTheme.traceCornerSlab(ctx, "tr", ox1, P, w1, h1, t1, 0, 8, c1)
+                const g1 = ctx.createLinearGradient(R, P + h1, ox1, P)
+                g1.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
+                g1.addColorStop(0.55, MaterialTheme.cssRgba(accB, 1.0))
+                g1.addColorStop(1.0, MaterialTheme.cssRgba(accC, 1.0))
+                ctx.fillStyle = g1
                 ctx.fill()
 
-                // Гладкая 2-слойная волна Matugen прямо в теле ┓ без рамки (пик к центру экрана)
+                // Слой 2 (средний): яркий акцент с физической тенью внутри слоя 1
+                ctx.save()
+                MaterialTheme.traceCornerSlab(ctx, "tr", ox1, P, w1, h1, t1, 0, 8, c1)
+                ctx.clip()
+                MaterialTheme.drawCornerSlabShadow(ctx, "tr", ox2, P, w2, h2, t2, 0, 7, c2, -2, 2, 9, 0.54, 7)
+                ctx.restore()
+
+                MaterialTheme.traceCornerSlab(ctx, "tr", ox2, P, w2, h2, t2, 0, 7, c2)
+                const g2 = ctx.createLinearGradient(R, P, ox2, P + h2)
+                g2.addColorStop(0.0, MaterialTheme.cssRgba(accC, 1.0))
+                g2.addColorStop(1.0, MaterialTheme.cssRgba(MaterialTheme.mixOpaque(accA, MaterialTheme.ink, 0.14), 1.0))
+                ctx.fillStyle = g2
+                ctx.fill()
+
+                // Слой 3 (верхний): тёмная функциональная бронепластина с тенью внутри слоя 2
+                ctx.save()
+                MaterialTheme.traceCornerSlab(ctx, "tr", ox2, P, w2, h2, t2, 0, 7, c2)
+                ctx.clip()
+                MaterialTheme.drawCornerSlabShadow(ctx, "tr", ox3, P, w3, h3, t3, 0, 6, c3, -2, 2, 7, 0.58, 6)
+                ctx.restore()
+
+                MaterialTheme.traceCornerSlab(ctx, "tr", ox3, P, w3, h3, t3, 0, 6, c3)
+                const g3 = ctx.createLinearGradient(R, P, ox3, P + h3)
+                g3.addColorStop(0.0, MaterialTheme.cssRgba(hv > 0.3 ? MaterialTheme.tonalContainer : sb2, 1.0))
+                g3.addColorStop(0.55, MaterialTheme.cssRgba(sb, 1.0))
+                g3.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
+                ctx.fillStyle = g3
+                ctx.fill()
+
+                // Гладкая 2-слойная волна Matugen внутри скошенного тела ┓
                 if (stageWin.audioStretch > 0.05) {
-                    const rx = ox
-                    const rightLim = P + trCorner.width - trCorner.compactW + 6
+                    const rx = ox3
+                    const rightLim = P + trCorner.width - trCorner.compactW + 14
                     const rw = Math.max(0, rightLim - rx)
                     const ry = P
                     ctx.save()
-                    MaterialTheme.traceLShape(ctx, false, ox, P, w, h, t, 15, 18)
+                    MaterialTheme.traceCornerSlab(ctx, "tr", ox3, P, w3, h3, t3, 0, 6, c3)
                     ctx.clip()
-                    stageWin.paintArmWave(ctx, rx, ry, rw, t, false, Math.min(1.0, stageWin.audioStretch * 1.45))
+                    stageWin.paintArmWave(ctx, rx, ry, rw, t3, false, Math.min(1.0, stageWin.audioStretch * 1.45))
                     ctx.restore()
                 }
 
-                if (trCorner.hvAnim > 0.02) {
+                if (hv > 0.02) {
                     ctx.save()
-                    MaterialTheme.traceLShape(ctx, false, ox, P, w, h, t, 15, 18)
+                    MaterialTheme.traceCornerSlab(ctx, "tr", ox3, P, w3, h3, t3, 0, 6, c3)
                     ctx.clip()
-                    const gEdge = ctx.createLinearGradient(ox, P, ox + w, P + h)
+                    const gEdge = ctx.createLinearGradient(ox3, P, R, P + h3)
                     gEdge.addColorStop(0.0, MaterialTheme.cssRgba(accB, 1.0))
                     gEdge.addColorStop(1.0, MaterialTheme.cssRgba(accA, 1.0))
                     ctx.strokeStyle = gEdge
-                    ctx.lineWidth = 3.0 * trCorner.hvAnim
+                    ctx.lineWidth = 2.6 * hv
                     ctx.stroke()
                     ctx.restore()
                 }
@@ -659,13 +746,13 @@ PanelWindow {
         }
 
         Rectangle {
-            x: parent.width - stageWin.armT + 4; y: 4
-            width: 24; height: 24; radius: 12
+            x: parent.width - stageWin.armT + 3; y: 3
+            width: 24; height: 24; radius: 7
             gradient: (AppState.nitraStatus !== "idle" && AppState.nitraStatus !== "offline" && AppState.nitraStatus !== "paused")
                 ? nitraActGrad : nitraIdleGrad
             Gradient { id: nitraActGrad; GradientStop { position: 0.0; color: MaterialTheme.accentB } GradientStop { position: 1.0; color: MaterialTheme.accentC } }
             Gradient { id: nitraIdleGrad; GradientStop { position: 0.0; color: MaterialTheme.accentA } GradientStop { position: 1.0; color: MaterialTheme.accentB } }
-            Text { anchors.centerIn: parent; text: "{N}"; color: MaterialTheme.onAccent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; font.bold: true }
+            Text { anchors.centerIn: parent; text: AppState.aiEnabled ? AppState.aiBadge : "󰅌"; color: MaterialTheme.onAccent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.aiEnabled ? 9 : 13; font.bold: true }
         }
 
         Row {
@@ -718,13 +805,13 @@ PanelWindow {
 
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 8; height: 64; radius: 4
+                width: 8; height: 64; radius: 3
                 color: MaterialTheme.surfaceDeep
                 Rectangle {
                     anchors.bottom: parent.bottom
                     width: parent.width
                     height: Math.max(8, parent.height * Math.max(0, Math.min(1, AppState.batPct / 100.0)))
-                    radius: 4
+                    radius: 3
                     color: MaterialTheme.batColor
                 }
             }
@@ -749,26 +836,26 @@ PanelWindow {
                 spacing: 4
 
                 Rectangle {
-                    width: 7; height: 60; radius: 3.5
+                    width: 7; height: 60; radius: 3
                     color: MaterialTheme.surfaceDeep
                     Rectangle {
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: Math.max(6, parent.height * Math.max(0, Math.min(1, AppState.cpuPct / 100.0)))
-                        radius: 3.5
+                        radius: 3
                         color: AppState.cpuPct >= 80 ? Qt.color("#ff4d6d") : MaterialTheme.accentA
                         Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     }
                 }
 
                 Rectangle {
-                    width: 7; height: 60; radius: 3.5
+                    width: 7; height: 60; radius: 3
                     color: MaterialTheme.surfaceDeep
                     Rectangle {
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: Math.max(6, parent.height * Math.max(0, Math.min(1, AppState.ramPct / 100.0)))
-                        radius: 3.5
+                        radius: 3
                         color: AppState.ramPct >= 85 ? Qt.color("#ff4d6d") : MaterialTheme.accentC
                         Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     }
@@ -794,14 +881,14 @@ PanelWindow {
         }
 
         Item {
-            x: parent.width - trCorner.curArmW; y: 0; width: trCorner.curArmW; height: stageWin.armT
+            x: parent.width - trCorner.outerW; y: 0; width: trCorner.outerW; height: stageWin.armT + 12
             HoverHandler { id: trHoverH }
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onWheel: event => {
-                    if (event.angleDelta.y > 0) AppState.sh("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+; printf 'refresh_fast' > /tmp/qs_bridge_cmd")
-                    else if (event.angleDelta.y < 0) AppState.sh("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-; printf 'refresh_fast' > /tmp/qs_bridge_cmd")
+                    if (event.angleDelta.y > 0) AppState.sh("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+; printf refresh_fast > /tmp/qs_bridge_cmd")
+                    else if (event.angleDelta.y < 0) AppState.sh("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-; printf refresh_fast > /tmp/qs_bridge_cmd")
                 }
                 onClicked: mouse => {
                     openTRTimer.stop()
@@ -811,14 +898,14 @@ PanelWindow {
             }
         }
         Item {
-            x: parent.width - stageWin.armT; y: 0; width: stageWin.armT; height: parent.height
+            x: parent.width - stageWin.armT - 12; y: 0; width: stageWin.armT + 12; height: trCorner.outerH
             HoverHandler { id: trHoverV }
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onWheel: event => {
-                    if (event.angleDelta.y > 0) AppState.sh("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+; printf 'refresh_fast' > /tmp/qs_bridge_cmd")
-                    else if (event.angleDelta.y < 0) AppState.sh("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-; printf 'refresh_fast' > /tmp/qs_bridge_cmd")
+                    if (event.angleDelta.y > 0) AppState.sh("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+; printf refresh_fast > /tmp/qs_bridge_cmd")
+                    else if (event.angleDelta.y < 0) AppState.sh("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-; printf refresh_fast > /tmp/qs_bridge_cmd")
                 }
                 onClicked: mouse => {
                     openTRTimer.stop()
@@ -830,42 +917,270 @@ PanelWindow {
     }
 
     // =========================================================================
+    // 2B. ДЕКОРАТИВНЫЕ 3-СЛОЙНЫЕ ХРОМА-ПЛАСТИНЫ — ┏ (TL) И ┛ (BR) (сквозные)
+    // =========================================================================
+    Item {
+        id: tlCorner
+        x: stageWin.edgeInset
+        y: stageWin.edgeInset
+        width: 198
+        height: 124
+
+        Canvas {
+            id: tlCanvas
+            readonly property int pad: 18
+            x: -pad; y: -pad
+            width: parent.width + pad * 2
+            height: parent.height + pad * 2
+            antialiasing: true
+
+            property color sb2: MaterialTheme.surfaceBase2
+            property color sd: MaterialTheme.surfaceDeep
+            property color accA: MaterialTheme.accentA
+            property color accB: MaterialTheme.accentB
+            property color accC: MaterialTheme.accentC
+
+            onSb2Changed: requestPaint()
+            onAccAChanged: requestPaint()
+            onAccBChanged: requestPaint()
+            onAccCChanged: requestPaint()
+            onAvailableChanged: if (available) requestPaint()
+            Component.onCompleted: requestPaint()
+
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                ctx.clearRect(0, 0, width, height)
+                const P = pad
+                const s = stageWin.audioStretch
+
+                const w1 = 160 + 34 * s, h1 = 104 + 16 * s, t1 = 32, c1 = 16
+                const w2 = 118 + 20 * s, h2 = 76 + 9 * s,  t2 = 24, c2 = 13
+                const w3 = 76 + 8 * s,   h3 = 48 + 4 * s,  t3 = 15, c3 = 9
+
+                // Слой 1 (нижний): сочная цветовая база accentC -> accentB -> accentA
+                MaterialTheme.drawDecoSlabShadow(ctx, true, P, P, w1, h1, t1, 13, 8, c1, 0, 3, 12, 0.44, 8)
+                MaterialTheme.traceDecoSlab(ctx, true, P, P, w1, h1, t1, 13, 8, c1)
+                const g1 = ctx.createLinearGradient(P, P + h1, P + w1, P)
+                g1.addColorStop(0.0, MaterialTheme.cssRgba(accC, 1.0))
+                g1.addColorStop(0.55, MaterialTheme.cssRgba(accB, 1.0))
+                g1.addColorStop(1.0, MaterialTheme.cssRgba(accA, 1.0))
+                ctx.fillStyle = g1
+                ctx.fill()
+
+                // Слой 2 (средний): яркий акцент с физической тенью строго внутри слоя 1
+                ctx.save()
+                MaterialTheme.traceDecoSlab(ctx, true, P, P, w1, h1, t1, 13, 8, c1)
+                ctx.clip()
+                MaterialTheme.drawDecoSlabShadow(ctx, true, P, P, w2, h2, t2, 13, 7, c2, 2, 2, 9, 0.54, 7)
+                ctx.restore()
+
+                MaterialTheme.traceDecoSlab(ctx, true, P, P, w2, h2, t2, 13, 7, c2)
+                const g2 = ctx.createLinearGradient(P, P, P + w2, P + h2)
+                g2.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
+                g2.addColorStop(1.0, MaterialTheme.cssRgba(MaterialTheme.mixOpaque(accB, MaterialTheme.ink, 0.14), 1.0))
+                ctx.fillStyle = g2
+                ctx.fill()
+
+                // Слой 3 (верхний): тёмная бронепластина с тенью внутри слоя 2 + грубая акцентная вставка
+                ctx.save()
+                MaterialTheme.traceDecoSlab(ctx, true, P, P, w2, h2, t2, 13, 7, c2)
+                ctx.clip()
+                MaterialTheme.drawDecoSlabShadow(ctx, true, P, P, w3, h3, t3, 13, 6, c3, 2, 2, 7, 0.58, 6)
+                ctx.restore()
+
+                MaterialTheme.traceDecoSlab(ctx, true, P, P, w3, h3, t3, 13, 6, c3)
+                const g3 = ctx.createLinearGradient(P, P, P + w3, P + h3)
+                g3.addColorStop(0.0, MaterialTheme.cssRgba(sb2, 1.0))
+                g3.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
+                ctx.fillStyle = g3
+                ctx.fill()
+
+                // Акцентный блок и короткая полоса на верхней пластине
+                MaterialTheme.traceRoundedRect(ctx, P + 5, P + 5, 5, 5, 1.5, 1.5, 1.5, 1.5)
+                ctx.fillStyle = MaterialTheme.cssRgba(accA, 1.0)
+                ctx.fill()
+
+                const bw = 24 + 8 * s
+                MaterialTheme.traceRoundedRect(ctx, P + 14, P + 5.5, bw, 4, 2, 2, 2, 2)
+                const gb = ctx.createLinearGradient(P + 14, 0, P + 14 + bw, 0)
+                gb.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
+                gb.addColorStop(1.0, MaterialTheme.cssRgba(accB, 1.0))
+                ctx.fillStyle = gb
+                ctx.fill()
+            }
+        }
+    }
+
+    Item {
+        id: brCorner
+        x: stageWin.width - width - stageWin.edgeInset
+        y: stageWin.height - height - stageWin.edgeInset
+        width: 198
+        height: 124
+
+        Canvas {
+            id: brCanvas
+            readonly property int pad: 18
+            x: -pad; y: -pad
+            width: parent.width + pad * 2
+            height: parent.height + pad * 2
+            antialiasing: true
+
+            property color sb2: MaterialTheme.surfaceBase2
+            property color sd: MaterialTheme.surfaceDeep
+            property color accA: MaterialTheme.accentA
+            property color accB: MaterialTheme.accentB
+            property color accC: MaterialTheme.accentC
+
+            onSb2Changed: requestPaint()
+            onAccAChanged: requestPaint()
+            onAccBChanged: requestPaint()
+            onAccCChanged: requestPaint()
+            onAvailableChanged: if (available) requestPaint()
+            Component.onCompleted: requestPaint()
+
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                ctx.clearRect(0, 0, width, height)
+                const P = pad
+                const s = stageWin.audioStretch
+                const R = P + brCorner.width
+                const B = P + brCorner.height
+
+                const w1 = 160 + 34 * s, h1 = 104 + 16 * s, t1 = 32, c1 = 16
+                const w2 = 118 + 20 * s, h2 = 76 + 9 * s,  t2 = 24, c2 = 13
+                const w3 = 76 + 8 * s,   h3 = 48 + 4 * s,  t3 = 15, c3 = 9
+
+                const ox1 = R - w1, oy1 = B - h1
+                const ox2 = R - w2, oy2 = B - h2
+                const ox3 = R - w3, oy3 = B - h3
+
+                // Слой 1 (нижний): сочная цветовая база accentA -> accentB -> accentC
+                MaterialTheme.drawDecoSlabShadow(ctx, false, ox1, oy1, w1, h1, t1, 13, 8, c1, 0, 3, 12, 0.44, 8)
+                MaterialTheme.traceDecoSlab(ctx, false, ox1, oy1, w1, h1, t1, 13, 8, c1)
+                const g1 = ctx.createLinearGradient(R, oy1, ox1, B)
+                g1.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
+                g1.addColorStop(0.55, MaterialTheme.cssRgba(accB, 1.0))
+                g1.addColorStop(1.0, MaterialTheme.cssRgba(accC, 1.0))
+                ctx.fillStyle = g1
+                ctx.fill()
+
+                // Слой 2 (средний)
+                ctx.save()
+                MaterialTheme.traceDecoSlab(ctx, false, ox1, oy1, w1, h1, t1, 13, 8, c1)
+                ctx.clip()
+                MaterialTheme.drawDecoSlabShadow(ctx, false, ox2, oy2, w2, h2, t2, 13, 7, c2, -2, -2, 9, 0.54, 7)
+                ctx.restore()
+
+                MaterialTheme.traceDecoSlab(ctx, false, ox2, oy2, w2, h2, t2, 13, 7, c2)
+                const g2 = ctx.createLinearGradient(R, B, ox2, oy2)
+                g2.addColorStop(0.0, MaterialTheme.cssRgba(accC, 1.0))
+                g2.addColorStop(1.0, MaterialTheme.cssRgba(MaterialTheme.mixOpaque(accA, MaterialTheme.ink, 0.14), 1.0))
+                ctx.fillStyle = g2
+                ctx.fill()
+
+                // Слой 3 (верхний)
+                ctx.save()
+                MaterialTheme.traceDecoSlab(ctx, false, ox2, oy2, w2, h2, t2, 13, 7, c2)
+                ctx.clip()
+                MaterialTheme.drawDecoSlabShadow(ctx, false, ox3, oy3, w3, h3, t3, 13, 6, c3, -2, -2, 7, 0.58, 6)
+                ctx.restore()
+
+                MaterialTheme.traceDecoSlab(ctx, false, ox3, oy3, w3, h3, t3, 13, 6, c3)
+                const g3 = ctx.createLinearGradient(R, B, ox3, oy3)
+                g3.addColorStop(0.0, MaterialTheme.cssRgba(sb2, 1.0))
+                g3.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
+                ctx.fillStyle = g3
+                ctx.fill()
+
+                MaterialTheme.traceRoundedRect(ctx, R - 10, B - 10, 5, 5, 1.5, 1.5, 1.5, 1.5)
+                ctx.fillStyle = MaterialTheme.cssRgba(accC, 1.0)
+                ctx.fill()
+
+                const bw = 24 + 8 * s
+                MaterialTheme.traceRoundedRect(ctx, R - 14 - bw, B - 9.5, bw, 4, 2, 2, 2, 2)
+                const gb = ctx.createLinearGradient(R - 14 - bw, 0, R - 14, 0)
+                gb.addColorStop(0.0, MaterialTheme.cssRgba(accB, 1.0))
+                gb.addColorStop(1.0, MaterialTheme.cssRgba(accC, 1.0))
+                ctx.fillStyle = gb
+                ctx.fill()
+            }
+        }
+    }
+
+    // =========================================================================
     // 3. ЧИСТЫЙ БЕЗРАМОЧНЫЙ MATERIAL 3 OSD (внизу по центру)
     // =========================================================================
     Item {
         id: osdWrap
         anchors.horizontalCenter: parent.horizontalCenter
-        y: stageWin.height - 92 + (1.0 - stageWin.osdAnim) * 84
-        width: 312; height: 50
+        y: stageWin.height - 96 + (1.0 - stageWin.osdAnim) * 84
+        width: 324; height: 52
         visible: stageWin.osdAnim > 0.02
 
         Canvas {
-            readonly property int pad: 18
+            readonly property int pad: 24
             x: -pad; y: -pad
             width: parent.width + pad * 2; height: parent.height + pad * 2
             antialiasing: true
             property color sb: MaterialTheme.surfaceBase
             property color sd: MaterialTheme.surfaceDeep
+            property color accA: MaterialTheme.accentA
+            property color accB: MaterialTheme.accentB
+            property color accC: MaterialTheme.accentC
             onSbChanged: requestPaint()
+            onAccAChanged: requestPaint()
             onAvailableChanged: if (available) requestPaint()
             Component.onCompleted: requestPaint()
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset(); ctx.clearRect(0, 0, width, height)
-                MaterialTheme.drawRoundedShadow(ctx, pad, pad, osdWrap.width, osdWrap.height, 25, 25, 25, 25, 0, 4, 15, 0.44, 10)
-                MaterialTheme.traceRoundedRect(ctx, pad, pad, osdWrap.width, osdWrap.height, 25, 25, 25, 25)
-                const g = ctx.createLinearGradient(pad, pad, pad + osdWrap.width, pad + osdWrap.height)
-                g.addColorStop(0.0, MaterialTheme.cssRgba(sb, 1.0))
-                g.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
-                ctx.fillStyle = g
+                const P = pad, w = osdWrap.width, h = osdWrap.height
+
+                // Слой 1 (нижний цветной)
+                MaterialTheme.drawChamferBoxShadow(ctx, P - 10, P - 5, w + 20, h + 10, 16, 16, 16, 16, 0, 4, 14, 0.44, 9)
+                MaterialTheme.traceChamferBox(ctx, P - 10, P - 5, w + 20, h + 10, 16, 16, 16, 16, 4)
+                const g1 = ctx.createLinearGradient(P - 10, P, P + w + 10, P + h)
+                g1.addColorStop(0.0, MaterialTheme.cssRgba(accC, 1.0))
+                g1.addColorStop(0.5, MaterialTheme.cssRgba(accB, 1.0))
+                g1.addColorStop(1.0, MaterialTheme.cssRgba(accA, 1.0))
+                ctx.fillStyle = g1
+                ctx.fill()
+
+                // Слой 2 (средний)
+                ctx.save()
+                MaterialTheme.traceChamferBox(ctx, P - 10, P - 5, w + 20, h + 10, 16, 16, 16, 16, 4)
+                ctx.clip()
+                MaterialTheme.drawChamferBoxShadow(ctx, P - 5, P - 2.5, w + 10, h + 5, 14, 14, 14, 14, 0, 2, 8, 0.52, 6)
+                ctx.restore()
+                MaterialTheme.traceChamferBox(ctx, P - 5, P - 2.5, w + 10, h + 5, 14, 14, 14, 14, 4)
+                const g2 = ctx.createLinearGradient(P - 5, P, P + w + 5, P)
+                g2.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
+                g2.addColorStop(1.0, MaterialTheme.cssRgba(MaterialTheme.mixOpaque(accB, MaterialTheme.ink, 0.14), 1.0))
+                ctx.fillStyle = g2
+                ctx.fill()
+
+                // Слой 3 (верхняя тёмная панель)
+                ctx.save()
+                MaterialTheme.traceChamferBox(ctx, P - 5, P - 2.5, w + 10, h + 5, 14, 14, 14, 14, 4)
+                ctx.clip()
+                MaterialTheme.drawChamferBoxShadow(ctx, P, P, w, h, 12, 12, 12, 12, 0, 2, 6, 0.56, 5)
+                ctx.restore()
+                MaterialTheme.traceChamferBox(ctx, P, P, w, h, 12, 12, 12, 12, 4)
+                const g3 = ctx.createLinearGradient(P, P, P + w, P + h)
+                g3.addColorStop(0.0, MaterialTheme.cssRgba(sb, 1.0))
+                g3.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
+                ctx.fillStyle = g3
                 ctx.fill()
             }
         }
 
         RowLayout {
-            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 16; spacing: 12
+            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 16; spacing: 12
             Rectangle {
-                Layout.preferredWidth: 32; Layout.preferredHeight: 32; radius: 16
+                Layout.preferredWidth: 32; Layout.preferredHeight: 32; radius: 8
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: stageWin.osdColA }
@@ -874,11 +1189,11 @@ PanelWindow {
                 Text { anchors.centerIn: parent; text: stageWin.osdGlyph; color: MaterialTheme.onAccent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 15; font.bold: true }
             }
             Rectangle {
-                Layout.fillWidth: true; height: 20; radius: 10; color: MaterialTheme.surfaceDeep
+                Layout.fillWidth: true; height: 18; radius: 6; color: MaterialTheme.surfaceDeep
                 Rectangle {
                     x: 2; y: 2; height: parent.height - 4
                     width: Math.max(0, (parent.width - 4) * Math.max(0, Math.min(1, stageWin.osdBarFrac)))
-                    radius: 8
+                    radius: 4
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: stageWin.osdColA }
@@ -887,7 +1202,7 @@ PanelWindow {
                 }
             }
             Text {
-                Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight
+                Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight
                 text: stageWin.osdLabel; color: MaterialTheme.ink
                 font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
             }

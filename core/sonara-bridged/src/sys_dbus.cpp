@@ -360,6 +360,45 @@ std::string SysDbus::read_power_profile() {
         cur_power_profile_ = "performance";
     } else if (epp == "balance_performance" || epp == "balance_power" || epp == "default") {
         cur_power_profile_ = "balanced";
+    } else {
+        std::string dbus_prof;
+        {
+            std::lock_guard<std::mutex> lk(bus_mtx_);
+            if (ensure_system_bus()) {
+                char *val = nullptr;
+                sd_bus_error err = SD_BUS_ERROR_NULL;
+                int r = sd_bus_get_property_string(
+                    sys_bus_, "org.freedesktop.UPower.PowerProfiles",
+                    "/org/freedesktop/UPower/PowerProfiles",
+                    "org.freedesktop.UPower.PowerProfiles", "ActiveProfile", &err, &val);
+                sd_bus_error_free(&err);
+                if (r < 0 || !val) {
+                    if (val) { std::free(val); val = nullptr; }
+                    sd_bus_error err2 = SD_BUS_ERROR_NULL;
+                    r = sd_bus_get_property_string(
+                        sys_bus_, "net.hadess.PowerProfiles",
+                        "/net/hadess/PowerProfiles",
+                        "net.hadess.PowerProfiles", "ActiveProfile", &err2, &val);
+                    sd_bus_error_free(&err2);
+                }
+                if (r >= 0 && val) {
+                    dbus_prof = val;
+                    std::free(val);
+                }
+            }
+        }
+        if (dbus_prof == "power-saver" || dbus_prof == "balanced" || dbus_prof == "performance") {
+            cur_power_profile_ = dbus_prof;
+        }
+        auto st = json::parse(read_text("/tmp/qs_power_status.json"), nullptr, false);
+        if (st.is_object()) {
+            std::string m = st.value("mode", "");
+            std::string hw_err = st.value("hwError", "");
+            if ((m == "power-saver" || m == "balanced" || m == "performance") &&
+                (dbus_prof.empty() || !hw_err.empty())) {
+                cur_power_profile_ = m;
+            }
+        }
     }
     g_eco_mode.store(cur_power_profile_ == "power-saver");
     return cur_power_profile_;

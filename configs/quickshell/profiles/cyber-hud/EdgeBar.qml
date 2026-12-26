@@ -71,6 +71,39 @@ Scope {
         }
     }
 
+    // Защита от наложения попапов cyber-hud (особенно на узких экранах / в VM)
+    function popupBounds(p) {
+        if (!p || p.modW <= 0) return { x1: 0, x2: 0 }
+        const sw = Math.max(320, AppState.barScreenW || 1920)
+        if (p.isCenter) {
+            const x1 = Math.round((sw - p.modW) * 0.5)
+            return { x1: x1, x2: x1 + p.modW }
+        }
+        if (p.isLeft) {
+            return { x1: p.offset, x2: p.offset + p.modW }
+        }
+        const x1 = sw - p.offset - p.modW
+        return { x1: x1, x2: x1 + p.modW }
+    }
+
+    function closeConflictingPopups(opening) {
+        if (!opening || !root.popups) return
+        const bNew = popupBounds(opening)
+        const pad = 14
+        for (let i = 0; i < root.popups.length; i++) {
+            const p = root.popups[i]
+            if (!p || p === opening) continue
+            if (!p.mapped && !p.open) continue
+            const bOld = popupBounds(p)
+            const overlaps = (bOld.x1 < bNew.x2 + pad) && (bNew.x1 < bOld.x2 + pad)
+            if (overlaps) {
+                p.closeImmediate()
+            } else if (!p.pinned) {
+                p.hide()
+            }
+        }
+    }
+
     component DropdownPopup: PanelWindow {
         id: popWin
         required property int modIndex
@@ -92,13 +125,44 @@ Scope {
         margins.left: (!isCenter && isLeft) ? offset : 0
         margins.right: (!isCenter && !isLeft) ? offset : 0
 
-        implicitWidth: modW
+        implicitWidth: Math.max(1, modW)
         implicitHeight: AppState.barH + Math.max(10, matrixRect.implicitHeight)
 
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-popup"
         color: "transparent"
+
+        readonly property int barZoneW: {
+            if (isCenter) return Math.min(modW, AppState.centerBarW || modW)
+            if (isLeft) return Math.min(modW, (AppState.leftBarW[modIndex] || 0))
+            const ri = modIndex - 5
+            return Math.min(modW, (AppState.rightBarW[ri] || 0))
+        }
+        readonly property int barZoneX: {
+            if (barZoneW <= 0) return 0
+            if (isCenter) return Math.max(0, Math.round((modW - barZoneW) * 0.5))
+            if (isLeft) {
+                let x = AppState.leftOffset
+                for (let i = 0; i < modIndex; i++) x += (AppState.leftBarW[i] || 0)
+                return Math.max(0, Math.min(modW - barZoneW, Math.round(x - offset)))
+            }
+            const ri = modIndex - 5
+            let rDist = AppState.rightOffset
+            for (let j = ri + 1; j < AppState.rightBarW.length; j++) rDist += (AppState.rightBarW[j] || 0)
+            const sw = Math.max(320, AppState.barScreenW || 1920)
+            const barStart = sw - rDist - barZoneW
+            const popStart = sw - offset - modW
+            return Math.max(0, Math.min(modW - barZoneW, Math.round(barStart - popStart)))
+        }
+
+        // Маска строго по телу попапа и его кнопке на баре (не перекрывает соседей)
+        mask: Region {
+            regions: [
+                Region { item: clipBox },
+                Region { item: barClickZone }
+            ]
+        }
 
         property bool open: false
         property bool mapped: false
@@ -107,24 +171,38 @@ Scope {
         property bool barHovered: false
         property bool countedRight: false
         property bool countedDrawerSide: false
-        property alias popHovered: popHover.hovered
+        readonly property bool popHovered: popBodyHover.hovered || barClickHover.hovered
 
         visible: mapped && !AppState.layoutSwitching
 
         onBarHoveredChanged: checkHover()
         onPopHoveredChanged: checkHover()
 
-        function forceClose() {
+        function closeImmediate() {
             leaveTimer.stop()
             openTimer.stop()
             unmapTimer.stop()
-            suppressTimer.stop()
             pinned = false
             open = false
-            mapped = false
+            if (mapped) {
+                mapped = false
+                AppState.setModHeight(modIndex, 0)
+                AppState.setModMapped(modIndex, false)
+                if (countedRight) {
+                    countedRight = false
+                    AppState.activeRightMods = Math.max(0, AppState.activeRightMods - 1)
+                }
+                if (countedDrawerSide) {
+                    countedDrawerSide = false
+                    AppState.activeDrawerSideMods = Math.max(0, AppState.activeDrawerSideMods - 1)
+                }
+            }
+        }
+
+        function forceClose() {
+            suppressTimer.stop()
             barHovered = false
-            countedRight = false
-            countedDrawerSide = false
+            closeImmediate()
         }
 
         function checkHover() {
@@ -137,8 +215,9 @@ Scope {
         }
 
         function show() {
-            if (AppState.layoutSwitching) return
+            if (AppState.layoutSwitching || modW <= 0) return
             if (isOnDrawerSide && AppState.isDrawerActive) return
+            root.closeConflictingPopups(popWin)
             leaveTimer.stop()
             unmapTimer.stop()
             if (modIndex === 12 && !mapped) root.resetCalendar()
@@ -217,13 +296,10 @@ Scope {
             width: popWin.modW
             height: AppState.barH + clipBox.height
 
-            HoverHandler {
-                id: popHover
-            }
-
             // Выпадающее тело (вверх от нижнего бара или вниз от верхнего бара)
             Item {
                 id: clipBox
+                HoverHandler { id: popBodyHover }
                 y: AppState.barPos === "bottom" ? (barClickZone.y - height) : AppState.barH
                 width: popWin.modW
                 height: popWin.open ? matrixRect.implicitHeight : 0
@@ -282,9 +358,11 @@ Scope {
             // Прозрачная зона клика поверх бара
             Item {
                 id: barClickZone
+                x: popWin.barZoneX
                 y: AppState.barPos === "bottom" ? (parent.height - height) : 0
-                width: popWin.modW
+                width: Math.max(0, popWin.barZoneW)
                 height: AppState.barH
+                HoverHandler { id: barClickHover }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: mouse => {
@@ -526,10 +604,6 @@ Scope {
 
     DropdownPopup {
         id: pop1; modIndex: 1; isLeft: true; offset: AppState.leftModX[1]; modW: AppState.leftModW[1]
-        OptBtn { text: "\uf108 Ambilight"; onClicked: AppState.sh("fish -c 'kb_theme ambi'") }
-        OptBtn { text: "\uf021 " + AppState.tr("wall_auto", "Auto"); onClicked: AppState.sh("fish -c 'kb_theme auto'") }
-        OptBtn { text: "\uf002 " + AppState.tr("kb_pick_short", "Select"); onClicked: AppState.sh("fish -c 'kb_theme pick'") }
-        OptBtn { text: "\uf011 " + AppState.tr("power_off_short", "Off"); onClicked: AppState.sh("fish -c 'kb_theme off'") }
     }
 
     DropdownPopup {
@@ -601,9 +675,9 @@ Scope {
                         AppState.sh("rm -f ~/.cache/qs_canvas_wp")
                     }
                     if (AppState.wallTab === "vid") {
-                        AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                        AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                     } else {
-                        AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                        AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                     }
                 }
             }
@@ -1262,6 +1336,8 @@ Scope {
     PanelWindow {
         id: barWin
         visible: !AppState.layoutSwitching
+        onWidthChanged: if (width > 0) AppState.barScreenW = width
+        Component.onCompleted: if (width > 0) AppState.barScreenW = width
         anchors.bottom: AppState.barPos === "bottom"
         anchors.top: AppState.barPos === "top"
         anchors.left: true
@@ -1344,21 +1420,21 @@ Scope {
                 spacing: 0
 
                 BarZone {
-                    idx: 0; w: AppState.leftModW[0]
+                    idx: 0; w: AppState.leftBarW[0]
                     handleClick: AppState.wsMode === "grid"
                     Loader { sourceComponent: wsHeaderComp }
                 }
-                BarZone { idx: 1; w: AppState.leftModW[1]; Text { text: AppState.kbText; color: AppState.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
-                BarZone { idx: 2; w: AppState.leftModW[2]; Text { text: AppState.langText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
+                BarZone { idx: 1; visible: AppState.leftBarW[1] > 0; w: AppState.leftBarW[1]; Text { text: AppState.kbText; color: AppState.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
+                BarZone { idx: 2; w: AppState.leftBarW[2]; Text { text: AppState.langText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
                 BarZone {
                     idx: 3
-                    w: AppState.leftModW[3]
+                    w: AppState.leftBarW[3]
                     Text {
-                        width: Math.min(implicitWidth, AppState.leftModW[3] - 16)
+                        width: Math.min(implicitWidth, Math.max(20, AppState.leftBarW[3] - 12))
                         text: AppState.wallText
                         color: "#ffffff"
                         font.family: "JetBrainsMono Nerd Font"
-                        font.pixelSize: 13
+                        font.pixelSize: AppState.barCompact ? 11 : 13
                         font.bold: true
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
@@ -1374,6 +1450,7 @@ Scope {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: Text.AlignHCenter
+                visible: width > 36
                 text: AppState.activeWin
                 color: AppState.dim
                 font.family: "JetBrainsMono Nerd Font"
@@ -1385,7 +1462,7 @@ Scope {
             BarZone {
                 id: centerPowerZone
                 idx: 4
-                w: AppState.centerModW
+                w: AppState.centerBarW
                 x: Math.round((parent.width - width) / 2)
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -1419,26 +1496,26 @@ Scope {
                 spacing: 0
 
                 BarZone {
-                    idx: 5; w: AppState.rightModW[0]
+                    idx: 5; w: AppState.rightBarW[0]
                     Text {
-                        width: Math.min(implicitWidth, AppState.rightModW[0] - 10)
+                        width: Math.min(implicitWidth, Math.max(20, AppState.rightBarW[0] - 8))
                         text: AppState.wifiText
                         color: "#ffffff"
                         font.family: "JetBrainsMono Nerd Font"
-                        font.pixelSize: 13; font.bold: true
+                        font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
                     }
                 }
-                BarZone { idx: 6; w: AppState.rightModW[1]; Text { text: AppState.btText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
-                BarZone { idx: 7; w: AppState.rightModW[2]; Text { text: AppState.briText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
-                BarZone { idx: 8; w: AppState.rightModW[3]; Text { text: AppState.volText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
-                BarZone { idx: 9; w: AppState.rightModW[4]; Text { text: AppState.micText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
-                BarZone { idx: 10; w: AppState.rightModW[5]; Text { text: AppState.notifText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
+                BarZone { idx: 6; w: AppState.rightBarW[1]; Text { text: AppState.btText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
+                BarZone { idx: 7; visible: AppState.rightBarW[2] > 0; w: AppState.rightBarW[2]; Text { text: AppState.briText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
+                BarZone { idx: 8; w: AppState.rightBarW[3]; Text { text: AppState.volText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
+                BarZone { idx: 9; w: AppState.rightBarW[4]; Text { text: AppState.micText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
+                BarZone { idx: 10; w: AppState.rightBarW[5]; Text { text: AppState.notifText; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
                 BarZone {
-                    idx: 11; w: AppState.rightModW[6]
+                    idx: 11; w: AppState.rightBarW[6]
                     Item {
-                        width: AppState.rightModW[6] - 6
+                        width: Math.max(20, AppState.rightBarW[6] - 6)
                         height: AppState.barH
 
                         Text {
@@ -1446,7 +1523,7 @@ Scope {
                             anchors.centerIn: parent
                             text: AppState.batText
                             color: AppState.accent
-                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true
+                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true
                         }
 
                         Column {
@@ -1468,7 +1545,7 @@ Scope {
                         }
                     }
                 }
-                BarZone { idx: 12; w: AppState.rightModW[7]; Text { text: AppState.timeStr; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true } }
+                BarZone { idx: 12; w: AppState.rightBarW[7]; Text { text: AppState.barCompact ? AppState.timeStr.split("|").map(function(s){ return s.trim().slice(0, 5) }).join(" | ") : AppState.timeStr; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: AppState.barCompact ? 11 : 13; font.bold: true } }
             }
         }
     }

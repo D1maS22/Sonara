@@ -20,6 +20,17 @@ STATE_JSON = CFG_SONARA / "state.json"
 WS_MODE_FILE = HOME / ".cache" / "qs_ws_mode"
 LANG_FILE = CFG_SONARA / "lang"
 AI_MODE_FILE = CFG_SONARA / "ai_mode.json"
+COLOR_SCHEME_FILE = CFG_SONARA / "color_scheme.json"
+COLOR_PRESETS: list[dict[str, str]] = [
+    {"id": "cyberpunk", "name": "Cyberpunk", "hex": "#ff007f", "scheme": "scheme-fidelity"},
+    {"id": "catppuccin", "name": "Catppuccin", "hex": "#cba6f7", "scheme": "scheme-fidelity"},
+    {"id": "tokyo", "name": "Tokyo Night", "hex": "#7aa2f7", "scheme": "scheme-fidelity"},
+    {"id": "nord", "name": "Nord", "hex": "#88c0d0", "scheme": "scheme-fidelity"},
+    {"id": "gruvbox", "name": "Gruvbox", "hex": "#fabd2f", "scheme": "scheme-fidelity"},
+    {"id": "emerald", "name": "Emerald", "hex": "#2ee6a6", "scheme": "scheme-vibrant"},
+    {"id": "crimson", "name": "Crimson", "hex": "#e11d48", "scheme": "scheme-fidelity"},
+    {"id": "mono", "name": "Monochrome", "hex": "#9ca3af", "scheme": "scheme-monochrome"},
+]
 LOCALE_DIR = HOME / ".local" / "share" / "sonara" / "locales"
 PROFILES_DIR = HOME / ".config" / "quickshell" / "profiles"
 ACTIVE_LINK = PROFILES_DIR / "active"
@@ -140,6 +151,7 @@ def read_state() -> dict[str, Any]:
         "powerVrr": True,
         "powerEcoEffects": True,
         "powerEcoPauseMedia": True,
+        "aiEnabled": True,
     }
     if STATE_JSON.is_file():
         try:
@@ -226,6 +238,36 @@ def read_ai_mode() -> dict[str, Any]:
     return cfg
 
 
+def resolve_ai_identity() -> dict[str, str]:
+    import socket
+    persona_p = HOME / ".local" / "share" / "nitra" / "persona.json"
+    raw = {}
+    if persona_p.is_file():
+        try:
+            loaded = json.loads(persona_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                raw = loaded
+        except Exception:
+            pass
+    name = str(raw.get("name") or "auto").strip()
+    if not name or name.lower() == "auto":
+        host = socket.gethostname().split(".")[0]
+        clean = re.sub(r"[^a-zA-Z0-9_-]", "", host)
+        if not clean or clean.lower() in ("localhost", "archlinux", "archiso", "arch", "linux", "unknown"):
+            name = "Sonara"
+        else:
+            name = clean[0].upper() + clean[1:]
+    badge = str(raw.get("badge") or "auto").strip()
+    if not badge or badge.lower() == "auto":
+        alnum = re.sub(r"[^a-zA-Z0-9]", "", name)
+        badge = "{" + (alnum[0].upper() if alnum else "S") + "}"
+    daemon = str(raw.get("daemon_name") or "auto").strip()
+    if not daemon or daemon.lower() == "auto":
+        low = re.sub(r"[^a-zA-Z0-9_-]", "", name).lower() or "sonara"
+        daemon = low if low.endswith("d") else (low + "d")
+    return {"name": name, "badge": badge, "daemon": daemon}
+
+
 def read_nitra_state() -> dict[str, Any]:
     if NITRA_STATE_FILE.is_file():
         try:
@@ -272,7 +314,10 @@ def cmd_bootstrap() -> None:
         "lang": lang,
         "i18n": i18n,
         "aiMode": read_ai_mode(),
+        "colorScheme": read_color_scheme(),
+        "colorPresets": COLOR_PRESETS,
         "nitraState": read_nitra_state(),
+        "aiIdentity": resolve_ai_identity(),
         "workshopUrl": read_workshop_url(),
         "currentWpKind": wp_kind,
         "currentWpPath": wp_path,
@@ -302,6 +347,31 @@ def cmd_set_state(raw_patch: str) -> None:
         ps = HOME / ".config" / "hypr" / "scripts" / "sonara-power.py"
         if ps.is_file():
             run_cmd(["python3", str(ps), read_power_profile()], timeout=6)
+    if "aiEnabled" in patch:
+        if bool(st.get("aiEnabled", True)):
+            daemon_fallback = HOME / ".config" / "hypr" / "scripts" / "sonarad"
+            ident = resolve_ai_identity()
+            cand_bins = [HOME / ".local/bin" / ident["daemon"], HOME / ".config/hypr/scripts" / ident["daemon"], daemon_fallback]
+            bin_p = next((b for b in cand_bins if b.is_file()), daemon_fallback)
+            alive = any(run_cmd(["pgrep", "-x", pn], timeout=2)[0] == 0 for pn in {ident["daemon"][:15], "sonarad"})
+            if bin_p.is_file() and not alive:
+                subprocess.Popen(["setsid", "-f", str(bin_p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            ident = resolve_ai_identity()
+            for pname in {ident["daemon"][:15], "sonarad"}:
+                run_cmd(["pkill", "-x", pname], timeout=2)
+            for tmpf in ("/tmp/nitra_live_active", "/tmp/nitra_voice.pid"):
+                try:
+                    Path(tmpf).unlink(missing_ok=True)
+                except Exception:
+                    pass
+            try:
+                atomic_write_text(
+                    NITRA_STATE_FILE,
+                    json.dumps({"seq": 0, "state": "offline", "detail": "", "model": "", "live": False, "paused": False, "delegating": 0, "bridges": []}) + "\n",
+                )
+            except Exception:
+                pass
     notify_bridge("refresh_state")
     emit({"ok": True, "state": st})
 
@@ -402,7 +472,7 @@ def cmd_apply_wall(raw_path: str) -> None:
     env = os.environ.copy()
     env["WP"] = str(p)
     res = subprocess.run(
-        ["sonara-wallpaper", str(p)],
+        [str(Path.home() / ".local/bin/sonara-wallpaper"), str(p)],
         env=env, capture_output=True, text=True, timeout=15, check=False,
     )
     emit({"ok": res.returncode == 0, "path": str(p), "colors": read_colors(), "error": res.stderr.strip()})
@@ -853,7 +923,7 @@ def cmd_memory_clear(scope: str, target: str = "all") -> None:
             s.recv(64)
             s.close()
             notify_bridge("refresh_drawer")
-            emit({"ok": True, "via": "nitrad", "scope": scope, "target": target})
+            emit({"ok": True, "via": "daemon", "scope": scope, "target": target})
             return
         except Exception:
             pass
@@ -991,7 +1061,7 @@ def cmd_profile_apply(name: str) -> None:
     env = os.environ.copy()
     env["QS_NEXT_THEME"] = clean
     subprocess.Popen(
-        ["setsid", "-f", "sonara-theme", clean],
+        ["setsid", "-f", str(Path.home() / ".local/bin/sonara-theme"), clean],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -1159,6 +1229,191 @@ def cmd_profile_remove(name: str) -> None:
     notify_bridge("refresh_themes")
     emit({"ok": True, "name": clean})
 
+def read_color_scheme() -> dict[str, Any]:
+    cfg: dict[str, Any] = {
+        "source": "wallpaper",
+        "hex": "#d0bcfe",
+        "preset": "",
+        "scheme": "scheme-tonal-spot",
+        "mode": "dark",
+    }
+    if COLOR_SCHEME_FILE.is_file():
+        try:
+            raw = json.loads(COLOR_SCHEME_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except Exception:
+            pass
+    return cfg
+
+
+def reload_theme_apps() -> None:
+    for fp in (
+        HOME / ".config/qt6ct/qt6ct.conf",
+        HOME / ".config/kdeglobals",
+        HOME / ".local/share/color-schemes/MatugenCyberpunk.colors",
+    ):
+        try:
+            if fp.exists():
+                fp.touch()
+        except Exception:
+            pass
+    run_cmd(["gdbus", "emit", "--session", "--object-path", "/KGlobalSettings", "--signal", "org.kde.KGlobalSettings.notifyChange", "0", "0"], timeout=2)
+    run_cmd(["gdbus", "emit", "--session", "--object-path", "/KIconLoader", "--signal", "org.kde.KIconLoader.iconChanged", "0", "0"], timeout=2)
+    run_cmd(["hyprctl", "reload"], timeout=3)
+    run_cmd(["makoctl", "reload"], timeout=2)
+    prof = detect_active_profile(read_state())
+    for p in ("quad-frame", "flux-dial", "chroma-stack"):
+        run_cmd(["makoctl", "mode", "-r", p], timeout=1)
+    if prof in ("quad-frame", "flux-dial", "chroma-stack"):
+        run_cmd(["makoctl", "mode", "-a", prof], timeout=1)
+    notify_bridge("refresh_fast")
+
+
+def run_matugen(base_args: list[str], mode_val: str, scheme_val: str) -> tuple[int, str]:
+    if not shutil.which("matugen"):
+        return 127, "matugen не установлен"
+    args = ["matugen", *base_args, "-m", mode_val]
+    if scheme_val:
+        rc, _, err = run_cmd([*args, "-t", scheme_val], timeout=14)
+        if rc == 0:
+            return 0, ""
+    rc, _, err = run_cmd(args, timeout=14)
+    return rc, err
+
+
+def find_canvas_color_source(cid: str) -> tuple[str, str]:
+    pkg_dir = CANVAS_DIR / cid
+    manifest_p = pkg_dir / "manifest.json"
+    prev_rel = ""
+    if manifest_p.is_file():
+        try:
+            m = json.loads(manifest_p.read_text(encoding="utf-8"))
+            if isinstance(m, dict):
+                acc = str(m.get("accent") or "").strip()
+                if re.match(r"^#?[0-9a-fA-F]{6}$", acc):
+                    return "hex", (acc if acc.startswith("#") else "#" + acc).lower()
+                if isinstance(m.get("preview"), str):
+                    prev_rel = m["preview"]
+        except Exception:
+            pass
+    cands = []
+    if prev_rel:
+        cands.append(pkg_dir / prev_rel)
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        cands.append(pkg_dir / ("preview" + ext))
+        cands.append(HOME / "Pictures/CanvasPreviews" / (cid + ext))
+    for c in cands:
+        if c.is_file():
+            return "image", str(c)
+    return "", ""
+
+
+def cmd_color_apply(raw_arg: str = "") -> None:
+    try:
+        src_txt = raw_arg.strip() if raw_arg.strip() else sys.stdin.readline()
+        payload = json.loads(src_txt) if src_txt.strip() else {}
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be object")
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+        return
+
+    cur = read_color_scheme()
+    source = str(payload.get("source") or cur.get("source") or "custom").strip()
+    mode_val = str(payload.get("mode") or cur.get("mode") or "dark").strip()
+    if mode_val not in ("dark", "light"):
+        mode_val = "dark"
+    scheme_val = str(payload.get("scheme") or cur.get("scheme") or "scheme-tonal-spot").strip()
+    valid_schemes = {
+        "scheme-tonal-spot", "scheme-vibrant", "scheme-expressive",
+        "scheme-fidelity", "scheme-monochrome", "scheme-rainbow",
+    }
+    if scheme_val not in valid_schemes:
+        scheme_val = "scheme-tonal-spot"
+
+    rc = 1
+    err = ""
+    chosen_hex = str(cur.get("hex") or "#d0bcfe")
+    chosen_preset = ""
+
+    if source == "preset":
+        pid = str(payload.get("preset") or "").strip()
+        pr = next((p for p in COLOR_PRESETS if p["id"] == pid), None)
+        if not pr:
+            emit({"ok": False, "error": "Пресет не найден"})
+            return
+        chosen_preset = pr["id"]
+        chosen_hex = pr["hex"]
+        scheme_val = str(payload.get("scheme") or pr["scheme"])
+        rc, err = run_matugen(["color", "hex", chosen_hex], mode_val, scheme_val)
+
+    elif source == "custom":
+        raw_h = str(payload.get("hex") or chosen_hex).strip()
+        if not re.match(r"^#?[0-9a-fA-F]{6}$", raw_h):
+            emit({"ok": False, "error": "Неверный HEX (формат #RRGGBB)"})
+            return
+        chosen_hex = (raw_h if raw_h.startswith("#") else "#" + raw_h).lower()
+        rc, err = run_matugen(["color", "hex", chosen_hex], mode_val, scheme_val)
+
+    elif source == "canvas":
+        cid = str(payload.get("canvasId") or "").strip()
+        if not cid:
+            st_f = HOME / ".cache/qs_canvas_wp"
+            if st_f.is_file():
+                cid = st_f.read_text(encoding="utf-8", errors="ignore").strip()
+        if not cid:
+            emit({"ok": False, "error": "Нет активного канваса"})
+            return
+        kind, val = find_canvas_color_source(cid)
+        if kind == "hex":
+            chosen_hex = val
+            rc, err = run_matugen(["color", "hex", val], mode_val, scheme_val)
+        elif kind == "image":
+            rc, err = run_matugen(["image", val], mode_val, scheme_val)
+        else:
+            emit({"ok": False, "error": f"У канваса {cid} нет превью или accent"})
+            return
+
+    elif source == "wallpaper":
+        wp_kind, wp_path = read_current_wp()
+        img_src = ""
+        if wp_kind == "vid" and wp_path and Path(wp_path).is_file():
+            frame = Path("/tmp/qs_wall_frames") / (Path(wp_path).stem + ".jpg")
+            if not frame.is_file() and shutil.which("ffmpeg"):
+                frame.parent.mkdir(parents=True, exist_ok=True)
+                run_cmd(["ffmpeg", "-y", "-loglevel", "error", "-ss", "00:00:01", "-i", wp_path, "-frames:v", "1", "-q:v", "2", str(frame)], timeout=6)
+            if frame.is_file():
+                img_src = str(frame)
+        elif wp_path and Path(wp_path).is_file():
+            img_src = wp_path
+        if not img_src:
+            emit({"ok": False, "error": "Сначала выбери статичные или видео-обои"})
+            return
+        rc, err = run_matugen(["image", img_src], mode_val, scheme_val)
+    else:
+        emit({"ok": False, "error": f"Неизвестный источник: {source}"})
+        return
+
+    if rc != 0:
+        emit({"ok": False, "error": err or "matugen завершился с ошибкой"})
+        return
+
+    reload_theme_apps()
+    cols = read_colors()
+    if source in ("wallpaper", "canvas") and cols.get("accent"):
+        chosen_hex = cols["accent"]
+    new_cfg = {
+        "source": source,
+        "hex": chosen_hex,
+        "preset": chosen_preset,
+        "scheme": scheme_val,
+        "mode": mode_val,
+    }
+    atomic_write_text(COLOR_SCHEME_FILE, json.dumps(new_cfg, ensure_ascii=False, indent=2) + chr(10))
+    emit({"ok": True, "colors": cols, "colorScheme": new_cfg})
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         cmd_bootstrap()
@@ -1166,6 +1421,8 @@ def main() -> int:
     cmd = sys.argv[1]
     if cmd == "bootstrap":
         cmd_bootstrap()
+    elif cmd == "ai-identity":
+        emit(resolve_ai_identity())
     elif cmd == "set-state" and len(sys.argv) >= 3:
         cmd_set_state(sys.argv[2])
     elif cmd == "walls":
@@ -1220,6 +1477,8 @@ def main() -> int:
         cmd_profile_import_dialog()
     elif cmd == "profile-remove" and len(sys.argv) >= 3:
         cmd_profile_remove(sys.argv[2])
+    elif cmd == "color-apply":
+        cmd_color_apply(sys.argv[2] if len(sys.argv) >= 3 else "")
     elif cmd == "set-workshop-url":
         cmd_set_workshop_url(sys.argv[2] if len(sys.argv) >= 3 else "")
     else:

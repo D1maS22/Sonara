@@ -98,11 +98,11 @@ PanelWindow {
     readonly property int rowRad: isCyber ? 8 : (isFlux ? 29 : (isChroma ? 16 : 10))
     readonly property color cardFill: isCyber
         ? "#f5000000"
-        : (isChroma ? m3Deep : (isFlux ? Qt.rgba(0.035, 0.042, 0.072, 0.82) : AppState.glassTint(0.84)))
-    readonly property real cardBorderW: isCyber ? 2.0 : (isChroma ? 0.0 : (isFlux ? 1.5 : 1.2))
+        : (isChroma ? m3Deep : (isFlux ? Qt.rgba(0.032, 0.038, 0.068, 0.92) : AppState.glassTint(0.84)))
+    readonly property real cardBorderW: isCyber ? 2.0 : (isChroma ? 0.0 : (isFlux ? 2.0 : 1.2))
     readonly property color cardBorderCol: isCyber
         ? AppState.accent
-        : (isFlux ? Qt.rgba(accA.r, accA.g, accA.b, 0.52) : "#44ffffff")
+        : (isFlux ? Qt.rgba(accA.r, accA.g, accA.b, 0.78) : "#44ffffff")
 
     property bool wifiEnabled: true
     property var wifiNetworks: []
@@ -301,7 +301,7 @@ PanelWindow {
             if (active) return netWin.isChroma ? netWin.accA : AppState.accent
             if (netWin.isChroma) return pMa.containsMouse ? netWin.m3Hover : netWin.m3Tonal
             if (netWin.isCyber) return pMa.containsMouse ? AppState.accentDim : "#0dffffff"
-            if (netWin.isFlux) return pMa.containsMouse ? Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.24) : "#22ffffff"
+            if (netWin.isFlux) return pMa.containsMouse ? Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.24) : Qt.rgba(0.075, 0.088, 0.145, 0.86)
             return pMa.containsMouse ? AppState.accentDim : "#380b0d14"
         }
         gradient: (netWin.isChroma && active && !danger) ? pbGrad : null
@@ -378,6 +378,18 @@ PanelWindow {
                     ctx.fill()
                 }
             }
+        }
+
+        Rectangle {
+            visible: netWin.isFlux
+            anchors.fill: card
+            anchors.margins: -6
+            radius: card.radius + 6
+            scale: card.scale
+            opacity: card.opacity
+            color: "transparent"
+            border.width: 1
+            border.color: Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.34)
         }
 
         Rectangle {
@@ -657,7 +669,7 @@ PanelWindow {
                                 if (netWin.isFlux) {
                                     return modelData.connected
                                         ? Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.20)
-                                        : (wMa.containsMouse ? "#28ffffff" : "#16ffffff")
+                                        : (wMa.containsMouse ? Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.18) : Qt.rgba(0.072, 0.084, 0.140, 0.86))
                                 }
                                 if (netWin.isCyber) {
                                     return modelData.connected ? AppState.accentDim : (wMa.containsMouse ? "#18ffffff" : "#0bffffff")
@@ -805,7 +817,7 @@ PanelWindow {
                                 if (netWin.isFlux) {
                                     return modelData.connected
                                         ? Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.20)
-                                        : (bMa.containsMouse ? "#28ffffff" : "#16ffffff")
+                                        : (bMa.containsMouse ? Qt.rgba(netWin.accA.r, netWin.accA.g, netWin.accA.b, 0.18) : Qt.rgba(0.072, 0.084, 0.140, 0.86))
                                 }
                                 if (netWin.isCyber) {
                                     return modelData.connected ? AppState.accentDim : (bMa.containsMouse ? "#18ffffff" : "#0bffffff")

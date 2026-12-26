@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPTS_DIR="$HOME/.config/hypr/scripts"
+SETTINGS_TOOL="$SCRIPTS_DIR/settings_tool.py"
+POWER_TOOL="$SCRIPTS_DIR/sonara-power.py"
+
+usage() {
+  cat <<EOF
+sonaractl — управление десктоп-средой Sonara
+
+Использование:
+  sonaractl status                     Состояние демонов, профиля и питания
+  sonaractl theme [name]               Показать или переключить профиль оболочки
+  sonaractl wall <path>                Установить фото/видео обои + обновить палитру
+  sonaractl color <hex|preset|canvas|wallpaper> [arg]
+                                       Сменить системную палитру (свой matugen)
+  sonaractl power <eco|balanced|perf|status>
+                                       Управление профилем питания
+  sonaractl settings [tab]             Открыть/закрыть окно настроек Sonara
+  sonaractl ai <on|off|status|pause|resume|send TEXT>
+                                       Управление ИИ-демоном (<hostname>d)
+EOF
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  -h|--help|help)
+    usage
+    ;;
+  status)
+    python3 - <<'PY'
+import json, pathlib, subprocess
+tool = str(pathlib.Path.home() / ".config/hypr/scripts/settings_tool.py")
+d = json.loads(subprocess.check_output(["python3", tool, "bootstrap"], text=True))
+ai = d.get("aiIdentity") or {}
+st = d.get("state") or {}
+ns = d.get("nitraState") or {}
+daemon = ai.get("daemon") or "sonarad"
+print(f"Profile:        {d.get('activeProfile')}")
+print(f"sonara-bridged: {'active' if d.get('bridgedRunning') else 'stopped'}")
+print(f"{(daemon + ':').ljust(16)}{ns.get('state', 'offline')} ({'enabled' if st.get('aiEnabled', True) else 'disabled'})")
+print(f"Workspace mode: {st.get('wsMode', 'grid')}")
+PY
+    ;;
+  theme|profile)
+    if command -v sonara-theme >/dev/null 2>&1; then
+      exec sonara-theme "$@"
+    elif [ -x "$HOME/.local/bin/sonara-theme" ]; then
+      exec "$HOME/.local/bin/sonara-theme" "$@"
+    elif [ "$#" -ge 1 ]; then
+      exec python3 "$SETTINGS_TOOL" profile-apply "$1"
+    else
+      exec python3 "$SETTINGS_TOOL" profiles-list
+    fi
+    ;;
+  wall|wallpaper)
+    if [ "$#" -lt 1 ]; then echo "Укажи путь к файлу обоев" >&2; exit 1; fi
+    if command -v sonara-wallpaper >/dev/null 2>&1; then
+      exec sonara-wallpaper "$1"
+    elif [ -x "$HOME/.local/bin/sonara-wallpaper" ]; then
+      exec "$HOME/.local/bin/sonara-wallpaper" "$1"
+    else
+      exec python3 "$SETTINGS_TOOL" apply-wall "$1"
+    fi
+    ;;
+  color|palette)
+    sub="${1:-}"
+    arg="${2:-}"
+    if [[ "$sub" =~ ^#?[0-9a-fA-F]{6}$ ]]; then
+      exec python3 "$SETTINGS_TOOL" color-apply "$(printf '{"source":"custom","hex":"%s","scheme":"scheme-fidelity"}' "$sub")"
+    elif [ "$sub" = "preset" ] && [ -n "$arg" ]; then
+      exec python3 "$SETTINGS_TOOL" color-apply "$(printf '{"source":"preset","preset":"%s"}' "$arg")"
+    elif [ "$sub" = "canvas" ]; then
+      exec python3 "$SETTINGS_TOOL" color-apply "$(printf '{"source":"canvas","canvasId":"%s"}' "$arg")"
+    elif [ "$sub" = "wallpaper" ] || [ "$sub" = "wall" ]; then
+      exec python3 "$SETTINGS_TOOL" color-apply '{"source":"wallpaper"}'
+    else
+      echo "Пример: sonaractl color #e6a3ff | preset crimson | canvas | wallpaper" >&2
+      exit 1
+    fi
+    ;;
+  power)
+    mode="${1:-status}"
+    case "$mode" in
+      eco|saver) mode="power-saver" ;;
+      bal|balanced) mode="balanced" ;;
+      perf|max|performance) mode="performance" ;;
+    esac
+    exec python3 "$POWER_TOOL" "$mode"
+    ;;
+  settings)
+    exec "$SCRIPTS_DIR/sonara-settings" "${1:-visual}"
+    ;;
+  ai)
+    sub="${1:-status}"
+    shift || true
+    case "$sub" in
+      on|enable)
+        exec python3 "$SETTINGS_TOOL" set-state '{"aiEnabled":true}'
+        ;;
+      off|disable)
+        exec python3 "$SETTINGS_TOOL" set-state '{"aiEnabled":false}'
+        ;;
+      pause)
+        printf "[PAUSE]" | nc -U /tmp/nitra.sock >/dev/null 2>&1 || true
+        ;;
+      resume)
+        printf "[RESUME]" | nc -U /tmp/nitra.sock >/dev/null 2>&1 || true
+        ;;
+      send)
+        printf "%s" "$*" | nc -U /tmp/nitra.sock
+        ;;
+      status)
+        python3 - <<'PY'
+import json, pathlib, subprocess
+tool = str(pathlib.Path.home() / ".config/hypr/scripts/settings_tool.py")
+d = json.loads(subprocess.check_output(["python3", tool, "bootstrap"], text=True))
+out = {
+    "aiEnabled": (d.get("state") or {}).get("aiEnabled", True),
+    "identity": d.get("aiIdentity") or {},
+    "state": d.get("nitraState") or {},
+}
+print(json.dumps(out, ensure_ascii=False, indent=2))
+PY
+        ;;
+      *)
+        echo "Использование: sonaractl ai <on|off|status|pause|resume|send TEXT>" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  *)
+    echo "Неизвестная команда: $cmd" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

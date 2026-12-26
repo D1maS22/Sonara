@@ -1,4 +1,4 @@
-# Build toolchain & native daemon dependencies (sonara-bridged + nitrad)
+# Build toolchain & native daemon dependencies (sonara-bridged + <hostname>d)
 base-devel
 cmake
 pkgconf
@@ -60,3 +60,4 @@ adw-gtk-theme
 ttf-jetbrains-mono-nerd
 noto-fonts
 noto-fonts-emoji
+noto-fonts-cjk

@@ -4,3 +4,4 @@ NetOverlay 1.0 NetOverlay.qml
 KeyHud 1.0 KeyHud.qml
 WsTransition 1.0 WsTransition.qml
 NitraAura 1.0 NitraAura.qml
+ClipNotesView 1.0 ClipNotesView.qml

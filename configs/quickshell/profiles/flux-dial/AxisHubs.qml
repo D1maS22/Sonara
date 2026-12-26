@@ -13,6 +13,8 @@ Scope {
     readonly property string scriptsDir: Quickshell.env("HOME") + "/.config/hypr/scripts"
 
     property string appSearch: ""
+    property string rightSubTab: "ai"
+    readonly property string effRightTab: (!AppState.aiEnabled && rightSubTab === "ai") ? "clip" : rightSubTab
     property bool wasTyping: false
 
     // Календарь в левом овале
@@ -287,22 +289,32 @@ Scope {
     }
 
     component GlassBtn: Rectangle {
+        id: gBtn
         property string text: ""
         property bool active: false
         signal clicked()
         implicitHeight: 30
         height: 30
         radius: height * 0.5
-        color: active ? AppState.accent : (ma.containsMouse ? AppState.accentDim : "#380b0d14")
-        border.width: 1
-        border.color: active ? AppState.accent : "#2cffffff"
-        Behavior on color { ColorAnimation { duration: 140 } }
+        color: active
+            ? AppState.accent
+            : (ma.containsMouse
+                ? Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.22)
+                : Qt.rgba(0.075, 0.088, 0.145, 0.86))
+        border.width: (active || ma.containsMouse) ? 1.4 : 1.0
+        border.color: active
+            ? "#ffffff"
+            : (ma.containsMouse
+                ? AppState.accent
+                : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.28))
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on border.color { ColorAnimation { duration: 120 } }
 
         Text {
             anchors.centerIn: parent
             width: parent.width - 14
-            text: parent.text
-            color: parent.active ? "#0f0f14" : "#ffffff"
+            text: gBtn.text
+            color: gBtn.active ? "#0f0f14" : "#ffffff"
             font.family: "JetBrainsMono Nerd Font"
             font.pixelSize: 11
             font.bold: true
@@ -314,7 +326,7 @@ Scope {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: parent.clicked()
+            onClicked: gBtn.clicked()
         }
     }
 
@@ -435,17 +447,15 @@ Scope {
                 }
                 opacity: Math.min(1.0, p * 2.5)
 
-                // Чистый эллипс (Canvas)
+                // Обсидианово-орбитальный эллипс в стиле KeyHud (двойной контур + глубокое ядро)
                 Canvas {
                     id: ovalCanvas
                     anchors.fill: parent
                     antialiasing: true
 
-                    property color tintCol: AppState.glassTint(0.88)
                     property color rimCol: AppState.accent
                     property real prog: ovalBody.p
 
-                    onTintColChanged: requestPaint()
                     onRimColChanged: requestPaint()
                     onProgChanged: requestPaint()
                     onWidthChanged: requestPaint()
@@ -456,63 +466,101 @@ Scope {
                         const ctx = getContext("2d")
                         ctx.reset()
                         ctx.clearRect(0, 0, width, height)
-                        const rx = Math.max(4, width * 0.5 - 3)
-                        const ry = Math.max(4, height * 0.5 - 3)
+                        const pad = 8.5
+                        const rx = Math.max(4, width * 0.5 - pad)
+                        const ry = Math.max(4, height * 0.5 - pad)
                         const cx = width * 0.5
                         const cy = height * 0.5
 
-                        ctx.save()
-                        ctx.beginPath()
-                        ctx.translate(cx, cy)
-                        ctx.scale(rx, ry)
-                        ctx.arc(0, 0, 1.0, 0, Math.PI * 2)
-                        ctx.restore()
+                        function traceEllipse(erx, ery) {
+                            ctx.save()
+                            ctx.beginPath()
+                            ctx.translate(cx, cy)
+                            ctx.scale(Math.max(1, erx), Math.max(1, ery))
+                            ctx.arc(0, 0, 1.0, 0, Math.PI * 2)
+                            ctx.restore()
+                        }
 
-                        const g = ctx.createLinearGradient(0, 0, 0, height)
-                        g.addColorStop(0.0, Qt.rgba(Math.min(1, tintCol.r + 0.08), Math.min(1, tintCol.g + 0.08), Math.min(1, tintCol.b + 0.10), 0.90))
-                        g.addColorStop(0.5, tintCol.toString())
-                        g.addColorStop(1.0, Qt.rgba(tintCol.r * 0.85, tintCol.g * 0.85, tintCol.b * 0.90, 0.92))
-                        ctx.fillStyle = g
+                        // 1. Внешнее орбитальное кольцо-ореол (+5.5px)
+                        traceEllipse(rx + 5.5, ry + 5.5)
+                        ctx.lineWidth = 1.0
+                        ctx.strokeStyle = Qt.rgba(rimCol.r, rimCol.g, rimCol.b, 0.34)
+                        ctx.stroke()
+
+                        // 2. Глубокое обсидиановое ядро с тонким радиальным рефлексом акцента
+                        traceEllipse(rx, ry)
+                        const rg = ctx.createRadialGradient(
+                            cx, cy - ry * 0.22, Math.min(rx, ry) * 0.08,
+                            cx, cy, Math.max(rx, ry)
+                        )
+                        rg.addColorStop(0.0, Qt.rgba(
+                            0.045 + rimCol.r * 0.045,
+                            0.052 + rimCol.g * 0.045,
+                            0.092 + rimCol.b * 0.055,
+                            0.91
+                        ))
+                        rg.addColorStop(0.58, Qt.rgba(0.032, 0.038, 0.068, 0.92))
+                        rg.addColorStop(1.0, Qt.rgba(0.022, 0.026, 0.048, 0.95))
+                        ctx.fillStyle = rg
                         ctx.fill()
 
-                        ctx.lineWidth = 4.2
-                        ctx.strokeStyle = Qt.rgba(rimCol.r, rimCol.g, rimCol.b, 0.22)
+                        // 3. Мягкое свечение кромки + чёткий 2px акцентный обод
+                        ctx.lineWidth = 4.6
+                        ctx.strokeStyle = Qt.rgba(rimCol.r, rimCol.g, rimCol.b, 0.20)
                         ctx.stroke()
 
-                        ctx.lineWidth = 1.8
-                        ctx.strokeStyle = Qt.rgba(
-                            rimCol.r * 0.65 + 0.35,
-                            rimCol.g * 0.65 + 0.35,
-                            rimCol.b * 0.65 + 0.35,
-                            0.85
-                        )
+                        ctx.lineWidth = 2.0
+                        ctx.strokeStyle = Qt.rgba(rimCol.r, rimCol.g, rimCol.b, 0.80)
                         ctx.stroke()
+
+                        // 4. Внутренний деликатный орбитальный контур
+                        if (rx > 16 && ry > 16) {
+                            traceEllipse(rx - 4.5, ry - 4.5)
+                            ctx.lineWidth = 0.9
+                            ctx.strokeStyle = Qt.rgba(rimCol.r, rimCol.g, rimCol.b, 0.14)
+                            ctx.stroke()
+                        }
                     }
                 }
 
-                // Иконка-подсказка на кромке овала со стороны якоря (край экрана или шестерня)
-                Text {
+                // Орбитальный узел-иконка на кромке овала со стороны якоря
+                Rectangle {
                     id: edgeBadgeIcon
-                    text: panel.idleIcon
-                    color: AppState.accent
-                    font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 16
-                    font.bold: true
+                    width: 28; height: 28; radius: 14
                     z: 4
+                    color: edgeIcoMa.containsMouse
+                        ? AppState.accent
+                        : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.16)
+                    border.width: 1
+                    border.color: edgeIcoMa.containsMouse
+                        ? AppState.accent
+                        : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.55)
+                    Behavior on color { ColorAnimation { duration: 120 } }
                     x: {
-                        if (panel.axis === "left") return panel.fromEdge ? 14 : (parent.width - width - 14)
-                        if (panel.axis === "right") return panel.fromEdge ? (parent.width - width - 14) : 14
+                        if (panel.axis === "left") return panel.fromEdge ? 16 : (parent.width - width - 16)
+                        if (panel.axis === "right") return panel.fromEdge ? (parent.width - width - 16) : 16
                         return (parent.width - width) * 0.5
                     }
                     y: {
-                        if (panel.axis === "top") return panel.fromEdge ? 10 : (parent.height - height - 10)
-                        if (panel.axis === "bottom") return panel.fromEdge ? (parent.height - height - 10) : 10
+                        if (panel.axis === "top") return panel.fromEdge ? 14 : (parent.height - height - 14)
+                        if (panel.axis === "bottom") return panel.fromEdge ? (parent.height - height - 14) : 14
                         return (parent.height - height) * 0.5
                     }
 
+                    Text {
+                        anchors.centerIn: parent
+                        text: panel.idleIcon
+                        color: edgeIcoMa.containsMouse ? "#0f0f14" : AppState.accent
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: panel.idleIcon.length > 1 ? 11 : 14
+                        font.bold: true
+                    }
+
                     MouseArea {
+                        id: edgeIcoMa
                         anchors.fill: parent
-                        anchors.margins: -8
+                        anchors.margins: -6
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: AppState.closeHub()
                     }
@@ -526,18 +574,20 @@ Scope {
                     opacity: Math.max(0.0, Math.min(1.0, (panel.openProgress - 0.35) / 0.65))
                     visible: panel.openProgress > 0.35
                     x: {
-                        if (panel.axis === "left") return panel.fromEdge ? (parent.width - width - 12) : 12
-                        if (panel.axis === "right") return panel.fromEdge ? 12 : (parent.width - width - 12)
+                        if (panel.axis === "left") return panel.fromEdge ? (parent.width - width - 16) : 16
+                        if (panel.axis === "right") return panel.fromEdge ? 16 : (parent.width - width - 16)
                         return (parent.width - width) * 0.5
                     }
                     y: {
-                        if (panel.axis === "top") return panel.fromEdge ? (parent.height - height - 10) : 10
-                        if (panel.axis === "bottom") return panel.fromEdge ? 10 : (parent.height - height - 10)
+                        if (panel.axis === "top") return panel.fromEdge ? (parent.height - height - 14) : 14
+                        if (panel.axis === "bottom") return panel.fromEdge ? 14 : (parent.height - height - 14)
                         return (parent.height - height) * 0.5
                     }
-                    color: oppClsMa.containsMouse ? AppState.accent : "#480b0d14"
+                    color: oppClsMa.containsMouse ? AppState.accent : Qt.rgba(0.075, 0.088, 0.145, 0.90)
                     border.width: 1
-                    border.color: oppClsMa.containsMouse ? AppState.accent : "#38ffffff"
+                    border.color: oppClsMa.containsMouse
+                        ? AppState.accent
+                        : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.45)
                     Behavior on color { ColorAnimation { duration: 120 } }
 
                     Text {
@@ -574,23 +624,60 @@ Scope {
                         anchors.fill: parent
                         spacing: 7
 
-                        Text {
-                            text: panel.hubTitle
-                            color: AppState.accent
-                            font.family: "JetBrainsMono Nerd Font"
-                            font.pixelSize: 13
-                            font.bold: true
+                        // Орбитальная пилюля-заголовок с градиентными лучами (как в KeyHud)
+                        Item {
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                        }
+                            Layout.preferredHeight: 26
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 12
-                            Layout.rightMargin: 12
-                            height: 1
-                            color: "#24ffffff"
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: hubTitlePill.left
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: "transparent" }
+                                    GradientStop { position: 1.0; color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.55) }
+                                }
+                            }
+
+                            Rectangle {
+                                id: hubTitlePill
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width - 28, hubTitleLbl.implicitWidth + 24)
+                                height: 24
+                                radius: 12
+                                color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.14)
+                                border.width: 1
+                                border.color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.50)
+
+                                Text {
+                                    id: hubTitleLbl
+                                    anchors.centerIn: parent
+                                    width: Math.min(implicitWidth, parent.width - 16)
+                                    text: panel.hubTitle.toUpperCase()
+                                    color: AppState.accent
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.left: hubTitlePill.right
+                                anchors.leftMargin: 10
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.55) }
+                                    GradientStop { position: 1.0; color: "transparent" }
+                                }
+                            }
                         }
 
                         Item {
@@ -768,7 +855,7 @@ Scope {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 5
-                    GlassBtn { Layout.fillWidth: true; text: "󰌾 " + AppState.tr("power_lock_short", "Lock"); onClicked: { AppState.closeHub(); AppState.sh("hyprlock") } }
+                    GlassBtn { Layout.fillWidth: true; text: "󰌾 " + AppState.tr("power_lock_short", "Lock"); onClicked: { AppState.closeHub(); AppState.sh("~/.config/hypr/scripts/sonara-lock-info lock") } }
                     GlassBtn { Layout.fillWidth: true; text: "󰤄 " + AppState.tr("power_sleep", "Sleep"); onClicked: { AppState.closeHub(); AppState.sh("systemctl suspend") } }
                     GlassBtn { Layout.fillWidth: true; text: "󰜉 " + AppState.tr("power_reboot_short", "Reboot"); onClicked: AppState.sh("systemctl reboot") }
                     GlassBtn { Layout.fillWidth: true; text: "󰐥 " + AppState.tr("power_off_short", "Off"); onClicked: AppState.sh("systemctl poweroff") }
@@ -874,9 +961,9 @@ Scope {
                             onTextChanged: root.appSearch = text
                             background: Rectangle {
                                 radius: 17
-                                color: "#440a0c12"
+                                color: Qt.rgba(0.045, 0.054, 0.092, 0.92)
                                 border.width: 1
-                                border.color: searchField.activeFocus ? AppState.accent : "#28ffffff"
+                                border.color: searchField.activeFocus ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                             }
                         }
 
@@ -895,7 +982,7 @@ Scope {
                                 width: ListView.view.width
                                 height: 36
                                 radius: 18
-                                color: appMa.containsMouse ? AppState.accentDim : "#300a0c12"
+                                color: appMa.containsMouse ? Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.22) : Qt.rgba(0.072, 0.084, 0.140, 0.86)
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 12; anchors.rightMargin: 12
@@ -954,9 +1041,9 @@ Scope {
                                 leftPadding: 14; rightPadding: 14
                                 background: Rectangle {
                                     radius: 17
-                                    color: "#440a0c12"
+                                    color: Qt.rgba(0.045, 0.054, 0.092, 0.92)
                                     border.width: 1
-                                    border.color: pkgSearchField.activeFocus ? AppState.accent : "#28ffffff"
+                                    border.color: pkgSearchField.activeFocus ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                                 }
                                 onTextChanged: {
                                     root.pkgQuery = text
@@ -1103,9 +1190,9 @@ Scope {
                                     width: ListView.view.width
                                     height: 54
                                     radius: 24
-                                    color: pma.containsMouse ? AppState.accent : "#380a0c12"
+                                    color: pma.containsMouse ? AppState.accent : Qt.rgba(0.072, 0.084, 0.140, 0.86)
                                     border.width: 1
-                                    border.color: pma.containsMouse ? AppState.accent : "#24ffffff"
+                                    border.color: pma.containsMouse ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                                     Behavior on color { ColorAnimation { duration: 120 } }
 
                                     Column {
@@ -1238,9 +1325,9 @@ Scope {
                                     AppState.sh("rm -f ~/.cache/qs_canvas_wp")
                                 }
                                 if (AppState.wallTab === "vid") {
-                                    AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                                    AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                                 } else {
-                                    AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                                    AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                                 }
                             }
                         }
@@ -1276,9 +1363,9 @@ Scope {
                             Layout.preferredWidth: 112
                             Layout.preferredHeight: 30
                             radius: 15
-                            color: "#380b0d14"
+                            color: Qt.rgba(0.072, 0.084, 0.140, 0.86)
                             border.width: 1
-                            border.color: AppState.wpAuto ? AppState.accentDim : "#2cffffff"
+                            border.color: AppState.wpAuto ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                             opacity: AppState.wpAuto ? 1.0 : 0.8
 
                             WheelHandler {
@@ -1338,9 +1425,9 @@ Scope {
                             height: GridView.view.cellHeight
                             Rectangle {
                                 anchors.fill: parent; anchors.margins: 3
-                                radius: 22; color: "#380b0d14"
+                                radius: 22; color: Qt.rgba(0.072, 0.084, 0.140, 0.86)
                                 border.width: 1
-                                border.color: wpMa.containsMouse ? AppState.accent : "#2cffffff"
+                                border.color: wpMa.containsMouse ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                                 clip: true
                                 Image {
                                     anchors.fill: parent
@@ -1426,9 +1513,9 @@ Scope {
 
                                     Rectangle {
                                         anchors.fill: parent; anchors.margins: 3
-                                        radius: 22; color: "#380b0d14"
+                                        radius: 22; color: Qt.rgba(0.072, 0.084, 0.140, 0.86)
                                         border.width: canvasTile.isAct ? 2 : 1
-                                        border.color: (canvasTile.isAct || cvMa.containsMouse) ? AppState.accent : "#2cffffff"
+                                        border.color: (canvasTile.isAct || cvMa.containsMouse) ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                                         clip: true
 
                                         Image {
@@ -1507,9 +1594,9 @@ Scope {
 
                                 Rectangle {
                                     anchors.fill: parent; anchors.margins: 3
-                                    radius: 22; color: "#380b0d14"
+                                    radius: 22; color: Qt.rgba(0.072, 0.084, 0.140, 0.86)
                                     border.width: themeTile.isAct ? 2 : 1
-                                    border.color: (themeTile.isAct || thMa.containsMouse) ? AppState.accent : "#2cffffff"
+                                    border.color: (themeTile.isAct || thMa.containsMouse) ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
                                     clip: true
 
                                     Image {
@@ -1575,7 +1662,7 @@ Scope {
                     width: Math.min(parent.width - 16, 360)
                     height: pwdCol.implicitHeight + 28
                     radius: 24
-                    color: AppState.glassTint(0.95)
+                    color: Qt.rgba(0.032, 0.038, 0.068, 0.96)
                     border.width: 1.5
                     border.color: AppState.accent
 
@@ -1690,7 +1777,7 @@ Scope {
 
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 4; radius: 24
-                    color: AppState.glassTint(0.95)
+                    color: Qt.rgba(0.032, 0.038, 0.068, 0.96)
                     border.width: 1.5
                     border.color: root.installIsError ? "#ff4d6d" : AppState.accent
 
@@ -1865,7 +1952,7 @@ Scope {
                     visible: !root.calMode
                     Layout.preferredWidth: 76
                     text: "󰂛 " + AppState.tr("notif_clear", "Clear")
-                    onClicked: AppState.sh("makoctl dismiss -a; pkill mako; setsid -f mako >/dev/null 2>&1; sleep 0.25; makoctl mode -a quad-frame >/dev/null 2>&1; makoctl mode -a qs-hide >/dev/null 2>&1; printf 'refresh_notifs' > /tmp/qs_bridge_cmd")
+                    onClicked: AppState.sh("makoctl dismiss -a; pkill mako; setsid -f mako >/dev/null 2>&1; sleep 0.25; makoctl mode -a flux-dial >/dev/null 2>&1; makoctl mode -a qs-hide >/dev/null 2>&1; printf 'refresh_notifs' > /tmp/qs_bridge_cmd")
                 }
                 GlassBtn {
                     visible: root.calMode
@@ -1932,9 +2019,9 @@ Scope {
                             radius: Math.min(width, height) * 0.5
                             color: modelData.isToday
                                 ? AppState.accent
-                                : (cDayMa.containsMouse ? AppState.accentDim : (modelData.inMonth ? "#380a0c12" : "transparent"))
+                                : (cDayMa.containsMouse ? Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.22) : (modelData.inMonth ? Qt.rgba(0.072, 0.084, 0.140, 0.86) : "transparent"))
                             border.width: modelData.isToday ? 0 : (modelData.inMonth ? 1 : 0)
-                            border.color: "#1effffff"
+                            border.color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
 
                             Text {
                                 anchors.centerIn: parent
@@ -1964,9 +2051,9 @@ Scope {
                     width: ListView.view.width
                     height: nCol.implicitHeight + 18
                     radius: 22
-                    color: "#380a0c12"
+                    color: Qt.rgba(0.072, 0.084, 0.140, 0.86)
                     border.width: 1
-                    border.color: modelData.state === AppState.tr("notif_active", "Active") ? AppState.accentDim : "#26ffffff"
+                    border.color: modelData.state === AppState.tr("notif_active", "Active") ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
 
                     Column {
                         id: nCol
@@ -1993,13 +2080,13 @@ Scope {
     }
 
     // =========================================================================
-    // 4. ВОСТОК (ВПРАВО): ЧАТ NITRA + ГОЛОС
+    // 4. ВОСТОК (ВПРАВО): NITRA AI / БУФЕР ОБМЕНА / ЗАМЕТКИ
     // =========================================================================
     AxisPanel {
         id: hubRight
         axis: "right"
-        idleIcon: "{N}"
-        hubTitle: "Nitra AI"
+        idleIcon: AppState.aiEnabled ? AppState.aiBadge : "󰅌"
+        hubTitle: AppState.aiEnabled ? (AppState.aiName + " AI") : AppState.tr("clip_notes_title", "Буфер и заметки")
         panelW: 590
         panelH: 640
         needsKeyboard: true
@@ -2010,134 +2097,110 @@ Scope {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                GlassBtn {
-                    Layout.fillWidth: true
-                    text: "🎙 " + AppState.tr("nitra_live_short", "Live chat")
-                    onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then '" + root.scriptsDir + "/nitra_voice.sh' stop_live; else '" + root.scriptsDir + "/nitra_voice.sh' start_live; fi")
-                }
-                GlassBtn {
-                    Layout.fillWidth: true
-                    text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)")
-                    onClicked: AppState.sh("'" + root.scriptsDir + "/nitra_voice.sh' ptt_start")
-                }
+                spacing: 5
+                GlassBtn { visible: AppState.aiEnabled; Layout.fillWidth: true; height: 28; text: AppState.aiBadge + " AI"; active: root.effRightTab === "ai"; onClicked: root.rightSubTab = "ai" }
+                GlassBtn { Layout.fillWidth: true; height: 28; text: "󰅌 " + AppState.tr("clip_short", "Буфер"); active: root.effRightTab === "clip"; onClicked: root.rightSubTab = "clip" }
+                GlassBtn { Layout.fillWidth: true; height: 28; text: "󰠮 " + AppState.tr("notes_short", "Заметки"); active: root.effRightTab === "notes"; onClicked: root.rightSubTab = "notes" }
             }
 
-            ListView {
-                id: chatList
+            ColumnLayout {
+                visible: root.effRightTab === "ai"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                spacing: 6
-                verticalLayoutDirection: ListView.BottomToTop
-                model: AppState.chatMsgs ? AppState.chatMsgs.slice().reverse() : []
+                spacing: 7
 
-                delegate: Item {
-                    id: chatItem
-                    required property var modelData
-                    readonly property bool isCmd: modelData.role === "cmd"
-                    readonly property bool isUser: modelData.role === "user"
-                    width: ListView.view.width
-                    height: isCmd ? (cmdBadge.height + 4) : msgCard.height
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    GlassBtn {
+                        Layout.fillWidth: true
+                        text: "🎙 " + AppState.tr("nitra_live_short", "Live chat")
+                        onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " stop_live; else " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " start_live; fi")
+                    }
+                    GlassBtn {
+                        Layout.fillWidth: true
+                        text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)")
+                        onClicked: AppState.sh(JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " ptt_start")
+                    }
+                }
 
-                    Rectangle {
-                        id: cmdBadge
-                        visible: chatItem.isCmd
-                        width: Math.min(parent.width, cmdLbl.implicitWidth + 20)
-                        height: 24; radius: 12
-                        color: "#18ffffff"; border.width: 1; border.color: "#26ffffff"
-                        Text {
-                            id: cmdLbl
-                            anchors.verticalCenter: parent.verticalCenter; x: 10
-                            width: parent.width - 20
-                            text: "\uf120 " + AppState.tr("chat_cmd_done", "Executed:") + " " + (chatItem.modelData.content || "")
-                            elide: Text.ElideRight; color: "#a0ffffff"
-                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                ListView {
+                    id: chatList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 6
+                    verticalLayoutDirection: ListView.BottomToTop
+                    model: AppState.chatMsgs ? AppState.chatMsgs.slice().reverse() : []
+
+                    delegate: Item {
+                        id: chatItem
+                        required property var modelData
+                        readonly property bool isCmd: modelData.role === "cmd"
+                        readonly property bool isUser: modelData.role === "user"
+                        width: ListView.view.width
+                        height: isCmd ? (cmdBadge.height + 4) : msgCard.height
+
+                        Rectangle {
+                            id: cmdBadge; visible: chatItem.isCmd
+                            width: Math.min(parent.width, cmdLbl.implicitWidth + 20); height: 24; radius: 12
+                            color: "#18ffffff"; border.width: 1; border.color: "#26ffffff"
+                            Text { id: cmdLbl; anchors.verticalCenter: parent.verticalCenter; x: 10; width: parent.width - 20; text: " " + AppState.tr("chat_cmd_done", "Executed:") + " " + (chatItem.modelData.content || ""); elide: Text.ElideRight; color: "#a0ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
+                        }
+
+                        Rectangle {
+                            id: msgCard; visible: !chatItem.isCmd
+                            width: parent.width; height: msgCol.implicitHeight + 18; radius: 22
+                            color: chatItem.isUser ? Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.22) : Qt.rgba(0.072, 0.084, 0.140, 0.86)
+                            border.width: 1; border.color: chatItem.isUser ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26)
+
+                            Column {
+                                id: msgCol; anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 3
+                                RowLayout {
+                                    width: parent.width
+                                    Text { text: chatItem.isUser ? AppState.tr("chat_you", "You") : (AppState.aiBadge + " " + AppState.aiName); color: chatItem.isUser ? "#ffffff" : AppState.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true; Layout.fillWidth: true }
+                                    Rectangle {
+                                        visible: !!(chatItem.modelData.scope && chatItem.modelData.scope.length > 0)
+                                        readonly property bool isLoc: chatItem.modelData.scope === "local"
+                                        Layout.preferredWidth: fScLbl.implicitWidth + 10; Layout.preferredHeight: 15; radius: 7.5
+                                        color: isLoc ? "#38ffb703" : "#1affffff"; border.width: 1; border.color: isLoc ? "#ffb703" : "#24ffffff"
+                                        Text { id: fScLbl; anchors.centerIn: parent; text: parent.isLoc ? "󰌾 " + AppState.tr("scope_local", "local") : "󰅟 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? "#ffd166" : AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 8; font.bold: parent.isLoc }
+                                    }
+                                    Text { text: chatItem.modelData.time || ""; color: AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
+                                }
+                                Text { width: parent.width; text: chatItem.modelData.content || ""; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                            }
                         }
                     }
+                }
 
-                    Rectangle {
-                        id: msgCard
-                        visible: !chatItem.isCmd
-                        width: parent.width
-                        height: msgCol.implicitHeight + 18
-                        radius: 22
-                        color: chatItem.isUser ? AppState.accentDim : "#380a0c12"
-                        border.width: 1
-                        border.color: chatItem.isUser ? AppState.accent : "#26ffffff"
-
-                        Column {
-                            id: msgCol
-                            anchors.left: parent.left; anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: 14; anchors.rightMargin: 14
-                            spacing: 3
-                            RowLayout {
-                                width: parent.width
-                                Text {
-                                    text: chatItem.isUser ? AppState.tr("chat_you", "You") : "{N} Nitra"
-                                    color: chatItem.isUser ? "#ffffff" : AppState.accent
-                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true
-                                    Layout.fillWidth: true
-                                }
-                                Rectangle {
-                                    visible: !!(chatItem.modelData.scope && chatItem.modelData.scope.length > 0)
-                                    readonly property bool isLoc: chatItem.modelData.scope === "local"
-                                    Layout.preferredWidth: fScLbl.implicitWidth + 10; Layout.preferredHeight: 15; radius: 7.5
-                                    color: isLoc ? "#38ffb703" : "#1affffff"
-                                    border.width: 1; border.color: isLoc ? "#ffb703" : "#24ffffff"
-                                    Text { id: fScLbl; anchors.centerIn: parent; text: parent.isLoc ? "󰌾 " + AppState.tr("scope_local", "local") : "󰅟 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? "#ffd166" : AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 8; font.bold: parent.isLoc }
-                                }
-                                Text {
-                                    text: chatItem.modelData.time || ""
-                                    color: AppState.dim
-                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
-                                }
-                            }
-                            Text {
-                                width: parent.width
-                                text: chatItem.modelData.content || ""
-                                color: "#ffffff"
-                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
-                                wrapMode: Text.WordWrap
-                            }
-                        }
+                TextField {
+                    id: nitraInput
+                    Layout.fillWidth: true; Layout.preferredHeight: 36
+                    placeholderText: AppState.tr("chat_placeholder", "Message {name}...", { name: AppState.aiName })
+                    placeholderTextColor: AppState.dim; color: "#ffffff"
+                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
+                    leftPadding: 14; rightPadding: 14
+                    background: Rectangle { radius: 18; color: Qt.rgba(0.045, 0.054, 0.092, 0.92); border.width: 1; border.color: nitraInput.activeFocus ? AppState.accent : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.26) }
+                    onTextChanged: {
+                        const isTyp = text.trim().length > 0
+                        if (isTyp !== root.wasTyping) { root.wasTyping = isTyp; AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]") }
+                    }
+                    onAccepted: {
+                        const txt = text.trim(); if (!txt) return
+                        root.wasTyping = false; text = ""
+                        AppState.appendLocalUserMsg(txt); chatList.positionViewAtBeginning(); AppState.sendNitra(txt)
                     }
                 }
             }
 
-            TextField {
-                id: nitraInput
+            ClipNotesView {
+                visible: root.effRightTab !== "ai"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 36
-                placeholderText: AppState.tr("chat_placeholder", "Message Nitra...")
-                placeholderTextColor: AppState.dim
-                color: "#ffffff"
-                font.family: "JetBrainsMono Nerd Font"
-                font.pixelSize: 12; font.bold: true
-                leftPadding: 14; rightPadding: 14
-                background: Rectangle {
-                    radius: 18
-                    color: "#440a0c12"
-                    border.width: 1
-                    border.color: nitraInput.activeFocus ? AppState.accent : "#2cffffff"
-                }
-                onTextChanged: {
-                    const isTyp = text.trim().length > 0
-                    if (isTyp !== root.wasTyping) {
-                        root.wasTyping = isTyp
-                        AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]")
-                    }
-                }
-                onAccepted: {
-                    const txt = text.trim()
-                    if (!txt) return
-                    root.wasTyping = false
-                    text = ""
-                    AppState.appendLocalUserMsg(txt)
-                    chatList.positionViewAtBeginning()
-                    AppState.sendNitra(txt)
-                }
+                Layout.fillHeight: true
+                mode: root.effRightTab
+                activeView: hubRight.isOpen && root.effRightTab !== "ai"
             }
         }
     }

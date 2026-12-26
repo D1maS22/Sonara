@@ -11,6 +11,8 @@ Scope {
     id: root
 
     property string searchQuery: ""
+    property string fourthSubTab: "ai"
+    readonly property string effFourthTab: (!AppState.aiEnabled && fourthSubTab === "ai") ? "clip" : fourthSubTab
     property bool wasTyping: false
 
     // Состояние подвкладки поиска и установки пакетов (Pacman + AUR)
@@ -39,6 +41,8 @@ Scope {
             root.forceCloseDrawer()
         }
         function onOpenNitraChatRequested() {
+            if (!AppState.aiEnabled) return
+            root.fourthSubTab = "ai"
             AppState.drawerTab = "nitra"
             root.showDrawer()
         }
@@ -435,7 +439,7 @@ Scope {
                             model: [
                                 { id: "apps", label: "\uf00a " + AppState.tr("drawer_apps", "Apps") },
                                 { id: "notifs", label: "\uf0f3 " + AppState.tr("notif_history", "History") },
-                                { id: "nitra", label: "\uf0e6 Nitra" }
+                                { id: "nitra", label: AppState.aiEnabled ? ("\uf0e6 " + AppState.aiName) : ("\uf0ea " + AppState.tr("clip_short", "Буфер")) }
                             ]
                             Rectangle {
                                 required property var modelData
@@ -933,146 +937,147 @@ Scope {
                         }
                     }
 
-                    // ВКЛАДКА 3: ЧАТ NITRA
+                    // ВКЛАДКА 3: ЧАТ NITRA / БУФЕР ОБМЕНА / ЗАМЕТКИ
                     ColumnLayout {
                         visible: AppState.drawerTab === "nitra"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         spacing: 8
 
-                        Item {
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-
-                            Text {
-                                visible: AppState.chatMsgs.length === 0
-                                anchors.centerIn: parent
-                                text: AppState.tr("chat_empty_online", "Nitra is online. Say hi...")
-                                color: AppState.dim
-                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13
-                            }
-
-                            ListView {
-                                id: chatList
-                                visible: AppState.chatMsgs.length > 0
-                                anchors.fill: parent
-                                clip: true
-                                spacing: 6
-                                verticalLayoutDirection: ListView.BottomToTop
-                                model: AppState.chatMsgs.slice().reverse()
-
-                                delegate: Item {
+                            spacing: 5
+                            Repeater {
+                                model: AppState.aiEnabled
+                                    ? [
+                                        { id: "ai",    label: " AI" },
+                                        { id: "clip",  label: " " + AppState.tr("clip_short", "Буфер") },
+                                        { id: "notes", label: " " + AppState.tr("notes_short", "Заметки") }
+                                    ]
+                                    : [
+                                        { id: "clip",  label: " " + AppState.tr("clip_short", "Буфер") },
+                                        { id: "notes", label: " " + AppState.tr("notes_short", "Заметки") }
+                                    ]
+                                Rectangle {
+                                    id: fSubBtn
                                     required property var modelData
-                                    width: ListView.view.width
-                                    height: modelData.role === "cmd" ? cmdBadge.height + 4 : msgCard.height
-
-                                    Rectangle {
-                                        id: cmdBadge
-                                        visible: modelData.role === "cmd"
-                                        width: Math.min(parent.width, cmdLbl.implicitWidth + 16)
-                                        height: 24
-                                        radius: 6
-                                        color: "#0fffffff"
-                                        border.width: 1; border.color: "#1fffffff"
-                                        Text {
-                                            id: cmdLbl
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            x: 8
-                                            width: parent.width - 16
-                                            text: "\uf120 " + AppState.tr("chat_cmd_done", "Executed:") + " " + modelData.content
-                                            elide: Text.ElideRight
-                                            color: "#8cffffff"
-                                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
-                                        }
+                                    readonly property bool isAct: root.effFourthTab === modelData.id
+                                    Layout.fillWidth: true; height: 28; radius: 8
+                                    color: isAct ? AppState.accent : (fSubMa.containsMouse ? AppState.accentDim : "#0dffffff")
+                                    Behavior on color { ColorAnimation { duration: 130 } }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: fSubBtn.modelData.label
+                                        color: fSubBtn.isAct ? "#0f0f14" : (fSubMa.containsMouse ? "#ffffff" : AppState.dim)
+                                        font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true
                                     }
-
-                                    Rectangle {
-                                        id: msgCard
-                                        visible: modelData.role !== "cmd"
-                                        width: parent.width
-                                        height: mCol.implicitHeight + 16
-                                        radius: 8
-                                        color: modelData.role === "user" ? "#08ffffff" : "#12ffffff"
-
-                                        Rectangle {
-                                            x: 0; y: 0; width: 3; height: parent.height
-                                            radius: 2
-                                            color: modelData.role === "user" ? AppState.dim : AppState.accent
-                                        }
-
-                                        Column {
-                                            id: mCol
-                                            x: 11; y: 8
-                                            width: parent.width - 20
-                                            spacing: 4
-
-                                            RowLayout {
-                                                width: parent.width
-                                                Text {
-                                                    text: modelData.role === "user" ? ("\uf007 " + AppState.tr("chat_you", "You")) : "\uf0e7 Nitra"
-                                                    color: AppState.accent
-                                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
-                                                }
-                                                Item { Layout.fillWidth: true }
-                                                Rectangle {
-                                                    visible: !!(modelData.scope && modelData.scope.length > 0)
-                                                    readonly property bool isLoc: modelData.scope === "local"
-                                                    Layout.preferredWidth: cScLbl.implicitWidth + 10; Layout.preferredHeight: 16; radius: 4
-                                                    color: isLoc ? "#38ffb703" : "#14ffffff"
-                                                    border.width: 1; border.color: isLoc ? "#ffb703" : "#22ffffff"
-                                                    Text { id: cScLbl; anchors.centerIn: parent; text: parent.isLoc ? "\uf023 " + AppState.tr("scope_local", "local") : "\uf0c2 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? "#ffd166" : AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; font.bold: parent.isLoc }
-                                                }
-                                                Text {
-                                                    text: modelData.time || ""
-                                                    color: AppState.dim
-                                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
-                                                }
-                                            }
-                                            Text {
-                                                width: parent.width
-                                                text: modelData.content || ""
-                                                wrapMode: Text.Wrap
-                                                color: "#ffffff"
-                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12
-                                            }
-                                        }
-                                    }
+                                    MouseArea { id: fSubMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.fourthSubTab = fSubBtn.modelData.id }
                                 }
                             }
                         }
 
-                        TextField {
-                            id: nitraInput
+                        ColumnLayout {
+                            visible: root.effFourthTab === "ai"
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 34
-                            placeholderText: AppState.tr("chat_placeholder", "Message Nitra...")
-                            placeholderTextColor: AppState.dim
-                            color: "#ffffff"
-                            font.family: "JetBrainsMono Nerd Font"
-                            font.pixelSize: 13; font.bold: true
-                            leftPadding: 10; rightPadding: 10
-                            background: Rectangle {
-                                radius: 8
-                                color: "#0dffffff"
-                                border.width: 1
-                                border.color: nitraInput.activeFocus ? AppState.accent : AppState.accentDim
-                            }
-                            onTextChanged: {
-                                const isTyp = text.trim().length > 0
-                                if (isTyp !== root.wasTyping) {
-                                    root.wasTyping = isTyp
-                                    AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]")
+                            Layout.fillHeight: true
+                            spacing: 8
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+
+                                Text {
+                                    visible: AppState.chatMsgs.length === 0
+                                    anchors.centerIn: parent
+                                    text: AppState.tr("chat_empty_online", "{name} is online. Say hi...", { name: AppState.aiName })
+                                    color: AppState.dim
+                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13
+                                }
+
+                                ListView {
+                                    id: chatList
+                                    visible: AppState.chatMsgs.length > 0
+                                    anchors.fill: parent
+                                    clip: true
+                                    spacing: 6
+                                    verticalLayoutDirection: ListView.BottomToTop
+                                    model: AppState.chatMsgs.slice().reverse()
+
+                                    delegate: Item {
+                                        required property var modelData
+                                        width: ListView.view.width
+                                        height: modelData.role === "cmd" ? cmdBadge.height + 4 : msgCard.height
+
+                                        Rectangle {
+                                            id: cmdBadge
+                                            visible: modelData.role === "cmd"
+                                            width: Math.min(parent.width, cmdLbl.implicitWidth + 16)
+                                            height: 24; radius: 6
+                                            color: "#0fffffff"; border.width: 1; border.color: "#1fffffff"
+                                            Text {
+                                                id: cmdLbl
+                                                anchors.verticalCenter: parent.verticalCenter; x: 8
+                                                width: parent.width - 16
+                                                text: " " + AppState.tr("chat_cmd_done", "Executed:") + " " + modelData.content
+                                                elide: Text.ElideRight; color: "#8cffffff"
+                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            id: msgCard
+                                            visible: modelData.role !== "cmd"
+                                            width: parent.width; height: mCol.implicitHeight + 16; radius: 8
+                                            color: modelData.role === "user" ? "#08ffffff" : "#12ffffff"
+                                            Rectangle { x: 0; y: 0; width: 3; height: parent.height; radius: 2; color: modelData.role === "user" ? AppState.dim : AppState.accent }
+                                            Column {
+                                                id: mCol; x: 11; y: 8; width: parent.width - 20; spacing: 4
+                                                RowLayout {
+                                                    width: parent.width
+                                                    Text { text: modelData.role === "user" ? (" " + AppState.tr("chat_you", "You")) : " Nitra"; color: AppState.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
+                                                    Item { Layout.fillWidth: true }
+                                                    Rectangle {
+                                                        visible: !!(modelData.scope && modelData.scope.length > 0)
+                                                        readonly property bool isLoc: modelData.scope === "local"
+                                                        Layout.preferredWidth: cScLbl.implicitWidth + 10; Layout.preferredHeight: 16; radius: 4
+                                                        color: isLoc ? "#38ffb703" : "#14ffffff"; border.width: 1; border.color: isLoc ? "#ffb703" : "#22ffffff"
+                                                        Text { id: cScLbl; anchors.centerIn: parent; text: parent.isLoc ? " " + AppState.tr("scope_local", "local") : " " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? "#ffd166" : AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; font.bold: parent.isLoc }
+                                                    }
+                                                    Text { text: modelData.time || ""; color: AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11 }
+                                                }
+                                                Text { width: parent.width; text: modelData.content || ""; wrapMode: Text.Wrap; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12 }
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            onAccepted: {
-                                const txt = text.trim()
-                                if (!txt) return
-                                root.wasTyping = false
-                                text = ""
-                                AppState.appendLocalUserMsg(txt)
-                                chatList.positionViewAtBeginning()
-                                AppState.sendNitra(txt)
+
+                            TextField {
+                                id: nitraInput
+                                Layout.fillWidth: true; Layout.preferredHeight: 34
+                                placeholderText: AppState.tr("chat_placeholder", "Message {name}...", { name: AppState.aiName })
+                                placeholderTextColor: AppState.dim; color: "#ffffff"
+                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true
+                                leftPadding: 10; rightPadding: 10
+                                background: Rectangle { radius: 8; color: "#0dffffff"; border.width: 1; border.color: nitraInput.activeFocus ? AppState.accent : AppState.accentDim }
+                                onTextChanged: {
+                                    const isTyp = text.trim().length > 0
+                                    if (isTyp !== root.wasTyping) { root.wasTyping = isTyp; AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]") }
+                                }
+                                onAccepted: {
+                                    const txt = text.trim(); if (!txt) return
+                                    root.wasTyping = false; text = ""
+                                    AppState.appendLocalUserMsg(txt); chatList.positionViewAtBeginning(); AppState.sendNitra(txt)
+                                }
                             }
+                        }
+
+                        ClipNotesView {
+                            visible: root.effFourthTab !== "ai"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            mode: root.effFourthTab
+                            activeView: AppState.drawerOpen && AppState.drawerTab === "nitra" && root.effFourthTab !== "ai"
                         }
                     }
                 }

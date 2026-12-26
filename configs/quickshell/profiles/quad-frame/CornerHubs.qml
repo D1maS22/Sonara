@@ -11,11 +11,15 @@ Scope {
     id: root
 
     property string appSearch: ""
+    property string brSubTab: "ai"
+    readonly property string effBrTab: (!AppState.aiEnabled && brSubTab === "ai") ? "clip" : brSubTab
     property bool wasTyping: false
 
     Connections {
         target: AppState
         function onOpenNitraChatRequested() {
+            if (!AppState.aiEnabled) return
+            root.brSubTab = "ai"
             hubBR.pinned = true
             hubBR.doOpen()
         }
@@ -1117,9 +1121,9 @@ Scope {
                                     AppState.sh("rm -f ~/.cache/qs_canvas_wp")
                                 }
                                 if (AppState.wallTab === "vid") {
-                                    AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                                    AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                                 } else {
-                                    AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                                    AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                                 }
                             }
                         }
@@ -1985,7 +1989,7 @@ Scope {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    GlassBtn { Layout.fillWidth: true; text: "󰌾 " + AppState.tr("power_lock_short", "Lock"); onClicked: AppState.sh("hyprlock") }
+                    GlassBtn { Layout.fillWidth: true; text: "󰌾 " + AppState.tr("power_lock_short", "Lock"); onClicked: AppState.sh("~/.config/hypr/scripts/sonara-lock-info lock") }
                     GlassBtn { Layout.fillWidth: true; text: "󰤄 " + AppState.tr("power_sleep", "Sleep"); onClicked: AppState.sh("systemctl suspend") }
                     GlassBtn { Layout.fillWidth: true; text: "󰜉 " + AppState.tr("power_reboot_short", "Reboot"); onClicked: AppState.sh("systemctl reboot") }
                     GlassBtn { Layout.fillWidth: true; text: "󰐥 " + AppState.tr("power_off_short", "Off"); onClicked: AppState.sh("systemctl poweroff") }
@@ -2241,13 +2245,13 @@ Scope {
     }
 
     // =========================================================================
-    // 4. НИЖНИЙ ПРАВЫЙ УГОЛ: ЧАТ NITRA + ГОЛОС
+    // 4. НИЖНИЙ ПРАВЫЙ УГОЛ: NITRA AI / БУФЕР ОБМЕНА / ЗАМЕТКИ
     // =========================================================================
     CornerHub {
         id: hubBR
         isLeft: false; isTop: false
-        idleIcon: "{N}"
-        hubTitle: "Nitra AI"
+        idleIcon: AppState.aiEnabled ? AppState.aiBadge : "󰅌"
+        hubTitle: AppState.aiEnabled ? (AppState.aiName + " AI") : AppState.tr("clip_notes_title", "Буфер и заметки")
         expandedW: AppState.hubBRTargetW
         expandedH: AppState.hubBRTargetH
         curW: AppState.hubBRW
@@ -2255,7 +2259,7 @@ Scope {
         needsKeyboard: true
 
         onOpenChanged: AppState.hubBROpen = open
-        onOpened: AppState.sendBridgeCmd("refresh_drawer")
+        onOpened: if (AppState.aiEnabled) AppState.sendBridgeCmd("refresh_drawer")
 
         ColumnLayout {
             anchors.fill: parent
@@ -2263,109 +2267,100 @@ Scope {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                GlassBtn {
-                    Layout.fillWidth: true
-                    text: "🎙 " + AppState.tr("nitra_live_short", "Live chat")
-                    onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then $HOME/.config/hypr/scripts/nitra_voice.sh stop_live; else $HOME/.config/hypr/scripts/nitra_voice.sh start_live; fi")
-                }
-                GlassBtn {
-                    Layout.fillWidth: true
-                    text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)")
-                    onClicked: AppState.sh("$HOME/.config/hypr/scripts/nitra_voice.sh ptt_start")
-                }
+                spacing: 5
+                GlassBtn { visible: AppState.aiEnabled; Layout.fillWidth: true; height: 28; text: AppState.aiBadge + " AI"; active: root.effBrTab === "ai"; onClicked: root.brSubTab = "ai" }
+                GlassBtn { Layout.fillWidth: true; height: 28; text: "󰅌 " + AppState.tr("clip_short", "Буфер"); active: root.effBrTab === "clip"; onClicked: root.brSubTab = "clip" }
+                GlassBtn { Layout.fillWidth: true; height: 28; text: "󰠮 " + AppState.tr("notes_short", "Заметки"); active: root.effBrTab === "notes"; onClicked: root.brSubTab = "notes" }
             }
 
-            ListView {
-                id: chatList
+            ColumnLayout {
+                visible: root.effBrTab === "ai"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                spacing: 6
-                verticalLayoutDirection: ListView.BottomToTop
-                model: AppState.chatMsgs ? AppState.chatMsgs.slice().reverse() : []
+                spacing: 8
 
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property bool isUser: modelData.role === "user"
-                    width: ListView.view.width
-                    height: msgCol.implicitHeight + 14
-                    radius: 9
-                    color: isUser ? AppState.accentDim : "#380a0c12"
-                    border.width: 1
-                    border.color: isUser ? AppState.accent : "#22ffffff"
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    GlassBtn {
+                        Layout.fillWidth: true
+                        text: "🎙 " + AppState.tr("nitra_live_short", "Live chat")
+                        onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then " + JSON.stringify(AppState.scriptsDir + "/nitra_voice.sh") + " stop_live; else " + JSON.stringify(AppState.scriptsDir + "/nitra_voice.sh") + " start_live; fi")
+                    }
+                    GlassBtn {
+                        Layout.fillWidth: true
+                        text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)")
+                        onClicked: AppState.sh(JSON.stringify(AppState.scriptsDir + "/nitra_voice.sh") + " ptt_start")
+                    }
+                }
 
-                    Column {
-                        id: msgCol
-                        anchors.left: parent.left; anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: 8
-                        spacing: 3
-                        RowLayout {
-                            width: parent.width
-                            Text {
-                                text: isUser ? AppState.tr("chat_you", "You") : "{N} Nitra"
-                                color: isUser ? "#ffffff" : AppState.accent
-                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true
-                                Layout.fillWidth: true
+                ListView {
+                    id: chatList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 6
+                    verticalLayoutDirection: ListView.BottomToTop
+                    model: AppState.chatMsgs ? AppState.chatMsgs.slice().reverse() : []
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool isUser: modelData.role === "user"
+                        width: ListView.view.width
+                        height: msgCol.implicitHeight + 14
+                        radius: 9
+                        color: isUser ? AppState.accentDim : "#380a0c12"
+                        border.width: 1
+                        border.color: isUser ? AppState.accent : "#22ffffff"
+
+                        Column {
+                            id: msgCol
+                            anchors.left: parent.left; anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 8; spacing: 3
+                            RowLayout {
+                                width: parent.width
+                                Text { text: isUser ? AppState.tr("chat_you", "You") : (AppState.aiBadge + " " + AppState.aiName); color: isUser ? "#ffffff" : AppState.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true; Layout.fillWidth: true }
+                                Rectangle {
+                                    visible: !!(modelData.scope && modelData.scope.length > 0)
+                                    readonly property bool isLoc: modelData.scope === "local"
+                                    Layout.preferredWidth: qScLbl.implicitWidth + 10; Layout.preferredHeight: 15; radius: 5
+                                    color: isLoc ? "#38ffb703" : "#18ffffff"; border.width: 1; border.color: isLoc ? "#ffb703" : "#22ffffff"
+                                    Text { id: qScLbl; anchors.centerIn: parent; text: parent.isLoc ? "󰌾 " + AppState.tr("scope_local", "local") : "󰅟 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? "#ffd166" : AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 8; font.bold: parent.isLoc }
+                                }
+                                Text { text: modelData.time || ""; color: AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
                             }
-                            Rectangle {
-                                visible: !!(modelData.scope && modelData.scope.length > 0)
-                                readonly property bool isLoc: modelData.scope === "local"
-                                Layout.preferredWidth: qScLbl.implicitWidth + 10; Layout.preferredHeight: 15; radius: 5
-                                color: isLoc ? "#38ffb703" : "#18ffffff"
-                                border.width: 1; border.color: isLoc ? "#ffb703" : "#22ffffff"
-                                Text { id: qScLbl; anchors.centerIn: parent; text: parent.isLoc ? "󰌾 " + AppState.tr("scope_local", "local") : "󰅟 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? "#ffd166" : AppState.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 8; font.bold: parent.isLoc }
-                            }
-                            Text {
-                                text: modelData.time || ""
-                                color: AppState.dim
-                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
-                            }
+                            Text { width: parent.width; text: modelData.content || ""; color: "#ffffff"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; wrapMode: Text.WordWrap }
                         }
-                        Text {
-                            width: parent.width
-                            text: modelData.content || ""
-                            color: "#ffffff"
-                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12
-                            wrapMode: Text.WordWrap
-                        }
+                    }
+                }
+
+                TextField {
+                    id: nitraInput
+                    Layout.fillWidth: true; Layout.preferredHeight: 36
+                    placeholderText: AppState.tr("chat_placeholder", "Message {name}...", { name: AppState.aiName })
+                    placeholderTextColor: AppState.dim; color: "#ffffff"
+                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true
+                    leftPadding: 10; rightPadding: 10
+                    background: Rectangle { radius: 8; color: "#440a0c12"; border.width: 1; border.color: nitraInput.activeFocus ? AppState.accent : "#28ffffff" }
+                    onTextChanged: {
+                        const isTyp = text.trim().length > 0
+                        if (isTyp !== root.wasTyping) { root.wasTyping = isTyp; AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]") }
+                    }
+                    onAccepted: {
+                        const txt = text.trim(); if (!txt) return
+                        root.wasTyping = false; text = ""
+                        AppState.appendLocalUserMsg(txt); chatList.positionViewAtBeginning(); AppState.sendNitra(txt)
                     }
                 }
             }
 
-            TextField {
-                id: nitraInput
+            ClipNotesView {
+                visible: root.effBrTab !== "ai"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 36
-                placeholderText: AppState.tr("chat_placeholder", "Message Nitra...")
-                placeholderTextColor: AppState.dim
-                color: "#ffffff"
-                font.family: "JetBrainsMono Nerd Font"
-                font.pixelSize: 13; font.bold: true
-                leftPadding: 10; rightPadding: 10
-                background: Rectangle {
-                    radius: 8
-                    color: "#440a0c12"
-                    border.width: 1
-                    border.color: nitraInput.activeFocus ? AppState.accent : "#28ffffff"
-                }
-                onTextChanged: {
-                    const isTyp = text.trim().length > 0
-                    if (isTyp !== root.wasTyping) {
-                        root.wasTyping = isTyp
-                        AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]")
-                    }
-                }
-                onAccepted: {
-                    const txt = text.trim()
-                    if (!txt) return
-                    root.wasTyping = false
-                    text = ""
-                    AppState.appendLocalUserMsg(txt)
-                    chatList.positionViewAtBeginning()
-                    AppState.sendNitra(txt)
-                }
+                Layout.fillHeight: true
+                mode: root.effBrTab
+                activeView: hubBR.open && root.effBrTab !== "ai"
             }
         }
     }

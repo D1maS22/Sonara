@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <sys/prctl.h>
 #include <ctime>
 #include <deque>
 #include <fcntl.h>
@@ -1033,7 +1034,8 @@ private:
   }
 
   void write_ai_state_file_locked(const std::string &state_path,
-                                  const std::vector<std::string> &bridges) {
+                                  const std::vector<std::string> &bridges,
+                                  const nitra::PersonaConfig &persona) {
     if (state_path.empty())
       return;
     json payload = {
@@ -1047,6 +1049,9 @@ private:
         {"paused", cloud_paused_.load()},
         {"delegating", active_delegates_.load()},
         {"bridges", bridges},
+        {"name", persona.name},
+        {"badge", persona.badge},
+        {"daemon", persona.daemon_name},
         {"event", ai_event_},
         {"event_seq", ai_event_seq_},
         {"event_detail", ai_event_detail_},
@@ -1085,7 +1090,7 @@ private:
       ai_event_detail_ = utf8_truncate(event_detail, 80);
       ++ai_event_seq_;
     }
-    write_ai_state_file_locked(cfg.daemon.state_path, bridges);
+    write_ai_state_file_locked(cfg.daemon.state_path, bridges, cfg.persona);
   }
 
   void emit_ai_event(const std::string &event,
@@ -1096,7 +1101,7 @@ private:
     ai_event_ = event;
     ai_event_detail_ = utf8_truncate(event_detail, 80);
     ++ai_event_seq_;
-    write_ai_state_file_locked(cfg.daemon.state_path, bridges);
+    write_ai_state_file_locked(cfg.daemon.state_path, bridges, cfg.persona);
   }
 
   void set_ai_model(const std::string &model) {
@@ -1106,14 +1111,14 @@ private:
     if (ai_model_ == model)
       return;
     ai_model_ = model;
-    write_ai_state_file_locked(cfg.daemon.state_path, bridges);
+    write_ai_state_file_locked(cfg.daemon.state_path, bridges, cfg.persona);
   }
 
   void publish_ai_state() {
     auto cfg = get_configs();
     auto bridges = bridge_hub_.active_game_ids();
     std::lock_guard<std::mutex> lock(ai_state_mtx_);
-    write_ai_state_file_locked(cfg.daemon.state_path, bridges);
+    write_ai_state_file_locked(cfg.daemon.state_path, bridges, cfg.persona);
   }
 
   std::string baseline_ai_state() const {
@@ -4712,6 +4717,11 @@ int main() {
   try {
     fs::path data_dir = nitra::resolve_data_dir();
     nitra::DaemonConfig boot_cfg = nitra::load_daemon_config(data_dir);
+    nitra::PersonaConfig boot_persona = nitra::load_persona(data_dir);
+    if (!boot_persona.daemon_name.empty()) {
+      std::string pn = boot_persona.daemon_name.substr(0, 15);
+      ::prctl(PR_SET_NAME, pn.c_str(), 0, 0, 0);
+    }
 
     asio::io_context ioc;
     asio::signal_set signals(ioc, SIGINT, SIGTERM);
@@ -4719,7 +4729,7 @@ int main() {
       ::unlink(boot_cfg.sock_path.c_str());
       ::unlink(boot_cfg.live_flag_file.c_str());
       ::unlink(boot_cfg.pause_flag_file.c_str());
-      std::cout << "\n Nitra C++ Daemon stopped cleanly.\n";
+      std::cout << "\n " << boot_persona.daemon_name << " stopped cleanly.\n";
       ioc.stop();
     });
 

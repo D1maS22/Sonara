@@ -39,11 +39,11 @@ PanelWindow {
     readonly property bool isMaterial: activeProfile === "chroma-stack"
     readonly property bool isGlass: !isCyber && !isFlux && !isMaterial
 
-    readonly property int winRadius: isCyber ? 12 : (isFlux ? 28 : (isMaterial ? 26 : 16))
-    readonly property int cardRadius: isCyber ? 10 : (isFlux ? 20 : (isMaterial ? 18 : 12))
+    readonly property int winRadius: isCyber ? 12 : (isFlux ? 36 : (isMaterial ? 26 : 16))
+    readonly property int cardRadius: isCyber ? 10 : (isFlux ? 22 : (isMaterial ? 18 : 12))
     readonly property int ctrlRadius: isCyber ? 8 : (isFlux ? 16 : (isMaterial ? 14 : 8))
     readonly property int pillRadius: isCyber ? 8 : (isGlass ? 8 : 999)
-    readonly property real winBorderW: isCyber ? 2.0 : (isFlux ? 1.8 : (isMaterial ? 0.0 : 1.2))
+    readonly property real winBorderW: isCyber ? 2.0 : (isFlux ? 2.0 : (isMaterial ? 0.0 : 1.2))
 
     function mixGlass(alpha, extraLight) {
         const l = extraLight !== undefined ? extraLight : 0.10
@@ -62,22 +62,22 @@ PanelWindow {
 
     readonly property color winBgColor: isCyber
         ? "#f5000000"
-        : (isFlux ? mixGlass(0.72, 0.01) : (isMaterial ? mixOpaque(0.66, 0.11) : mixGlass(0.84, 0.12)))
+        : (isFlux ? Qt.rgba(0.032, 0.038, 0.068, 0.92) : (isMaterial ? mixOpaque(0.66, 0.11) : mixGlass(0.84, 0.12)))
     readonly property color sidebarBgColor: isCyber
         ? "#0affffff"
-        : (isFlux ? "#66050710" : (isMaterial ? mixOpaque(0.84, 0.16) : "#28080a12"))
+        : (isFlux ? Qt.rgba(0.020, 0.024, 0.046, 0.92) : (isMaterial ? mixOpaque(0.84, 0.16) : "#28080a12"))
     readonly property color cardBgColor: isCyber
         ? "#0affffff"
-        : (isFlux ? "#52070914" : (isMaterial ? mixOpaque(0.96, 0.24) : "#300a0c12"))
+        : (isFlux ? Qt.rgba(0.072, 0.084, 0.140, 0.86) : (isMaterial ? mixOpaque(0.96, 0.24) : "#300a0c12"))
     readonly property color cardFillColor: isMaterial
         ? mixOpaque(0.96, 0.24)
         : cardBgColor
     readonly property color cardBorderColor: isCyber
         ? "#22ffffff"
-        : (isFlux ? Qt.rgba(accent.r, accent.g, accent.b, 0.36) : (isMaterial ? "transparent" : "#24ffffff"))
+        : (isFlux ? Qt.rgba(accent.r, accent.g, accent.b, 0.28) : (isMaterial ? "transparent" : "#24ffffff"))
     readonly property color winBorderColor: isCyber
         ? accent
-        : (isFlux ? Qt.rgba(accent.r, accent.g, accent.b, 0.68) : (isMaterial ? "transparent" : "#44ffffff"))
+        : (isFlux ? Qt.rgba(accent.r, accent.g, accent.b, 0.80) : (isMaterial ? "transparent" : "#44ffffff"))
     readonly property color textMain: "#f5f5fa"
     readonly property color textOnAccent: "#0d0f16"
 
@@ -109,6 +109,7 @@ PanelWindow {
         if (t === "img" || t === "wallpapers") { activeTab = "visual"; visualSubTab = "img"; return }
         if (t === "vid" || t === "video") { activeTab = "visual"; visualSubTab = "vid"; return }
         if (t === "themes" || t === "profiles") { activeTab = "visual"; visualSubTab = "profiles"; return }
+        if (t === "color" || t === "colors" || t === "palette") { activeTab = "visual"; visualSubTab = "color"; return }
         if (t === "workshop") { activeTab = "workshop"; workshopSubTab = "canvases"; return }
         if (t === "wifi" || t === "network") { activeTab = "network"; netSubTab = "wifi"; return }
         if (t === "bt" || t === "bluetooth") { activeTab = "network"; netSubTab = "bt"; return }
@@ -149,6 +150,129 @@ PanelWindow {
     property bool wpMuted: false
     property bool wpPaused: false
     property bool wpAuto: false
+
+    // Цветовая схема (свой matugen)
+    property var colorScheme: ({ source: "wallpaper", hex: "#d0bcfe", preset: "", scheme: "scheme-fidelity", mode: "dark" })
+    property var colorPresets: []
+    property bool colorBusy: false
+    property string customHexDraft: "#d0bcfe"
+    property string pendingColorPayload: ""
+    property real hexNx: 0.0
+    property real hexNy: 0.0
+    readonly property var quickSwatches: ["#d0bcfe", "#7aa2f7", "#2ee6a6", "#ff2a85", "#ff6b4a", "#fabd2f", "#38bdf8", "#f472b6", "#a3e635", "#9ca3af"]
+
+    function rgb255ToHex(r, g, b) {
+        function hx(v) {
+            const n = Math.max(0, Math.min(255, Math.round(v)))
+            return (n < 16 ? "0" : "") + n.toString(16)
+        }
+        return "#" + hx(r) + hx(g) + hx(b)
+    }
+
+    function hexPointToRgb(nx, ny) {
+        const s = ny / 0.8660254037844386
+        let r0 = nx + 0.5 * s
+        let g0 = s
+        let b0 = 0.0
+        let mx = Math.max(r0, g0, b0)
+        let mn = Math.min(r0, g0, b0)
+        const span = mx - mn
+        let cx = nx, cy = ny
+        if (span > 1.0) {
+            const inv = 1.0 / span
+            cx *= inv; cy *= inv
+            r0 *= inv; g0 *= inv; b0 *= inv
+            mx *= inv
+        }
+        const r = Math.round((1.0 - (mx - r0)) * 255)
+        const g = Math.round((1.0 - (mx - g0)) * 255)
+        const b = Math.round((1.0 - (mx - b0)) * 255)
+        return { r: r, g: g, b: b, nx: cx, ny: cy, span: span, hex: rgb255ToHex(r, g, b) }
+    }
+
+    function parseDraftRgb() {
+        const s = String(customHexDraft || "").trim()
+        if (!/^#[0-9a-fA-F]{6}$/.test(s)) return { r: 255, g: 255, b: 255 }
+        return {
+            r: parseInt(s.slice(1, 3), 16),
+            g: parseInt(s.slice(3, 5), 16),
+            b: parseInt(s.slice(5, 7), 16)
+        }
+    }
+
+    function syncPickerFromHex(hexStr) {
+        const s = String(hexStr || "").trim()
+        if (!/^#[0-9a-fA-F]{6}$/.test(s)) return
+        const r = parseInt(s.slice(1, 3), 16) / 255.0
+        const g = parseInt(s.slice(3, 5), 16) / 255.0
+        const b = parseInt(s.slice(5, 7), 16) / 255.0
+        const mx = Math.max(r, g, b)
+        if (mx < 0.004) { hexNx = 0.0; hexNy = 0.0; return }
+        const rn = r / mx, gn = g / mx, bn = b / mx
+        hexNx = rn - 0.5 * (gn + bn)
+        hexNy = 0.8660254037844386 * (gn - bn)
+    }
+
+    function updateFromHexPoint(nx, ny) {
+        const res = hexPointToRgb(nx, ny)
+        hexNx = res.nx
+        hexNy = res.ny
+        customHexDraft = res.hex
+    }
+
+    function applyColorScheme(patch) {
+        if (colorBusy) return
+        const p = patch || {}
+        const src = p.source || colorScheme.source || "custom"
+        const defScheme = (src === "custom") ? "scheme-fidelity" : (colorScheme.scheme || "scheme-fidelity")
+        const payload = Object.assign({
+            source: src,
+            hex: customHexDraft || colorScheme.hex || "#d0bcfe",
+            preset: colorScheme.preset || "",
+            scheme: defScheme,
+            mode: "dark"
+        }, p)
+        colorBusy = true
+        pendingColorPayload = JSON.stringify(payload)
+        if (colorApplyProc.running) colorApplyProc.running = false
+        colorApplyProc.running = true
+    }
+
+    Process {
+        id: colorApplyProc
+        command: ["python3", win.settingsTool, "color-apply"]
+        stdinEnabled: true
+        onStarted: {
+            if (win.pendingColorPayload.length > 0) {
+                colorApplyProc.write(win.pendingColorPayload + "\n")
+                win.pendingColorPayload = ""
+            }
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                if (!line.trim()) return
+                try {
+                    const d = JSON.parse(line)
+                    if (d.colors) {
+                        win.themeBg = d.colors.bg
+                        win.accent = d.colors.accent
+                        win.accentDim = d.colors.accentDim
+                        win.dim = d.colors.dim
+                    }
+                    if (d.colorScheme) {
+                        win.colorScheme = d.colorScheme
+                        if (d.colorScheme.hex) {
+                            win.customHexDraft = d.colorScheme.hex
+                            win.syncPickerFromHex(d.colorScheme.hex)
+                        }
+                    }
+                    if (d.ok) win.showStatus(win.tr("color_applied", "Цветовая схема применена"), false)
+                    else win.showStatus(d.error || win.tr("color_err", "Ошибка применения цветов"), true)
+                } catch (e) {}
+            }
+        }
+        onExited: win.colorBusy = false
+    }
 
     // Фото / Видео обои
     property var imgWallpapers: []
@@ -242,6 +366,7 @@ PanelWindow {
     property real memSizeKb: 0
     property bool memLoading: false
     property string memConfirmKey: ""
+    property string memClearScope: ""
 
     property var workshopProfiles: []
     property int profThumbRev: 0
@@ -448,6 +573,34 @@ PanelWindow {
 
     // ИИ (.env, Ollama, Приватность)
     property var envItems: []
+    property bool recApiExpanded: false
+    property bool _recApiTouched: false
+    readonly property var recApiProviders: [
+        { name: "NVIDIA NIM", envKey: "NVIDIA_API_KEY", url: "https://build.nvidia.com/", noteKey: "api_note_nvidia", noteEn: "Free tier · Nemotron / Vision" },
+        { name: "Google AI Studio", envKey: "GOOGLE_API_KEY", url: "https://aistudio.google.com/apikey", noteKey: "api_note_google", noteEn: "Gemini Flash + Live Audio" },
+        { name: "OpenRouter", envKey: "OPENROUTER_API_KEY", url: "https://openrouter.ai/keys", noteKey: "api_note_openrouter", noteEn: "For :free models set Credit Limit = Unlimited" },
+        { name: "Groq", envKey: "GROQ_API_KEY", url: "https://console.groq.com/keys", noteKey: "api_note_groq", noteEn: "Fast free fallback" },
+        { name: "Mistral", envKey: "MISTRAL_API_KEY", url: "https://console.mistral.ai/api-keys/", noteKey: "api_note_mistral", noteEn: "Free tier" }
+    ]
+
+    function hasEnvKey(keyName) {
+        const list = win.envItems || []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].name === keyName) return true
+        }
+        return false
+    }
+
+    function openAddEnvModal(presetName) {
+        win.envAddOpen = true
+        envNameField.text = presetName || ""
+        envValField.text = ""
+        win.envRevealInput = false
+        Qt.callLater(() => {
+            if (presetName) envValField.forceActiveFocus()
+            else envNameField.forceActiveFocus()
+        })
+    }
     property string envPath: homeDir + "/.local/share/nitra/.env"
     property bool envAddOpen: false
     property bool envRevealInput: false
@@ -461,6 +614,9 @@ PanelWindow {
     property bool ollamaPulling: false
     property string ollamaPullStatus: ""
     property int ollamaPullPct: -1
+    property string aiName: "Sonara"
+    property string aiBadge: "{S}"
+    property string aiDaemon: "sonarad"
     property var nitraState: ({ state: "offline", model: "", paused: false, live: false })
 
     // =========================================================================
@@ -580,7 +736,7 @@ PanelWindow {
         activeProfile = name
         Quickshell.execDetached([
             "setsid", "-f", "env", "QS_NEXT_THEME=" + name,
-            "fish", "-c", 'sleep 0.08; qs_theme "$QS_NEXT_THEME"'
+            "sh", "-c", 'sleep 0.08; $HOME/.local/bin/sonara-theme "$QS_NEXT_THEME"'
         ])
         profileReloadTimer.restart()
     }
@@ -715,7 +871,7 @@ PanelWindow {
     function setLanguage(code) {
         if (!code || code === langCode) return
         langCode = code
-        sh("mkdir -p ~/.config/sonara && printf '%s\\n' '" + code + "' > ~/.config/sonara/lang && printf 'refresh_lang' > /tmp/qs_bridge_cmd")
+        sh("mkdir -p ~/.config/sonara && printf '%s\\n' '" + code + "' > ~/.config/sonara/lang && printf 'refresh_lang' > /tmp/qs_bridge_cmd && (~/.config/hypr/scripts/sonara-lock-info sync-i18n >/dev/null 2>&1 || true)")
         langReloadTimer.restart()
     }
 
@@ -787,6 +943,7 @@ PanelWindow {
     Timer { id: devFlushTimer; interval: 60; onTriggered: win.flushDevSlider() }
     Timer { id: langReloadTimer; interval: 90; onTriggered: { win.reloadBootstrap(); if (win.catalogItems.length > 0) win.reloadCatalog(false) } }
     Timer { id: profileReloadTimer; interval: 700; onTriggered: win.reloadBootstrap() }
+    Timer { id: aiToggleRefreshTimer; interval: 600; onTriggered: win.reloadBootstrap() }
 
     Process {
         id: bootProc
@@ -808,7 +965,10 @@ PanelWindow {
                     if (d.lang) win.langCode = d.lang
                     if (d.i18n) { win.i18n = d.i18n; win.i18nRev++ }
                     if (d.aiMode) win.aiModeCfg = d.aiMode
+                    if (d.colorScheme) { win.colorScheme = d.colorScheme; if (d.colorScheme.hex) { win.customHexDraft = d.colorScheme.hex; win.syncPickerFromHex(d.colorScheme.hex) } }
+                    if (d.colorPresets) win.colorPresets = d.colorPresets
                     if (d.nitraState) win.nitraState = d.nitraState
+                    if (d.aiIdentity) { win.aiName = d.aiIdentity.name || win.aiName; win.aiBadge = d.aiIdentity.badge || win.aiBadge; win.aiDaemon = d.aiIdentity.daemon || win.aiDaemon }
                     if (d.workshopUrl) win.catalogIndexUrl = d.workshopUrl
                     if (d.imgWallDir) win.imgWallDir = d.imgWallDir
                     if (d.vidWallDir) win.vidWallDir = d.vidWallDir
@@ -1085,6 +1245,7 @@ PanelWindow {
                 try {
                     const d = JSON.parse(line)
                     win.envItems = d.items || []
+                    if (!win._recApiTouched) win.recApiExpanded = (win.envItems.length < 2)
                     if (d.path) win.envPath = d.path
                 } catch (e) {}
             }
@@ -1096,8 +1257,7 @@ PanelWindow {
         stdinEnabled: true
         onStarted: {
             if (win.pendingEnvPayload.length > 0) {
-                envWriteProc.write(win.pendingEnvPayload + "
-")
+                envWriteProc.write(win.pendingEnvPayload + "\n")
                 win.pendingEnvPayload = ""
             }
         }
@@ -1137,8 +1297,7 @@ PanelWindow {
         stdinEnabled: true
         onStarted: {
             if (win.pendingAiModePayload.length > 0) {
-                aiModeProc.write(win.pendingAiModePayload + "
-")
+                aiModeProc.write(win.pendingAiModePayload + "\n")
                 win.pendingAiModePayload = ""
             }
         }
@@ -1237,9 +1396,9 @@ PanelWindow {
         opacity: enabledBtn ? 1.0 : 0.45
         color: danger
             ? (pMa.containsMouse && enabledBtn ? "#ccff4d6d" : "#3aff4d6d")
-            : (active ? win.accent : (pMa.containsMouse && enabledBtn ? win.accentDim : (win.isCyber ? "#cc080b12" : "#2e0b0e18")))
-        border.width: win.isCyber && active ? 1.5 : 1
-        border.color: danger ? "#ff4d6d" : (active ? win.accent : win.cardBorderColor)
+            : (active ? win.accent : (pMa.containsMouse && enabledBtn ? (win.isFlux ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.22) : win.accentDim) : (win.isCyber ? "#cc080b12" : (win.isFlux ? Qt.rgba(0.075, 0.088, 0.145, 0.88) : "#2e0b0e18"))))
+        border.width: (win.isCyber || win.isFlux) && active ? 1.5 : 1
+        border.color: danger ? "#ff4d6d" : (active ? (win.isFlux ? "#ffffff" : win.accent) : (win.isFlux && pMa.containsMouse && enabledBtn ? win.accent : win.cardBorderColor))
         Behavior on color { ColorAnimation { duration: 110 } }
 
         Text {
@@ -1272,9 +1431,9 @@ PanelWindow {
         property bool checked: false
         signal toggled(bool value)
         width: 46; height: 24; radius: 12
-        color: checked ? win.accent : (win.isCyber ? "#240a0c12" : "#26ffffff")
+        color: checked ? win.accent : (win.isCyber ? "#240a0c12" : (win.isFlux ? Qt.rgba(0.045, 0.054, 0.092, 0.92) : "#26ffffff"))
         border.width: 1
-        border.color: checked ? win.accent : (win.isCyber ? win.accentDim : "#33ffffff")
+        border.color: checked ? win.accent : (win.isCyber ? win.accentDim : (win.isFlux ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.36) : "#33ffffff"))
         Behavior on color { ColorAnimation { duration: 120 } }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
@@ -1346,22 +1505,22 @@ PanelWindow {
         signal clicked()
         Layout.fillWidth: true
         height: 40
-        radius: win.pillRadius === 999 ? 18 : win.pillRadius
+        radius: win.isFlux ? 20 : (win.pillRadius === 999 ? 18 : win.pillRadius)
         color: active
             ? (win.isMaterial ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.24) : (win.isCyber ? win.accentDim : Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.22)))
-            : (nMa.containsMouse ? "#1affffff" : "transparent")
-        border.width: (win.isCyber && active) ? 1.5 : (active && win.isFlux ? 1 : 0)
-        border.color: win.isCyber ? win.accent : win.accentDim
+            : (nMa.containsMouse ? (win.isFlux ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.12) : "#1affffff") : "transparent")
+        border.width: (win.isCyber && active) ? 1.5 : (win.isFlux ? (active ? 1.4 : (nMa.containsMouse ? 1 : 0)) : 0)
+        border.color: (win.isCyber || (win.isFlux && active)) ? win.accent : Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.32)
         Behavior on color { ColorAnimation { duration: 120 } }
 
         Rectangle {
             visible: parent.active && !win.isMaterial
             anchors.left: parent.left
-            anchors.leftMargin: 4
+            anchors.leftMargin: win.isFlux ? 7 : 4
             anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: parent.height * 0.52
-            radius: 2
+            width: win.isFlux ? 6 : 3
+            height: win.isFlux ? 6 : parent.height * 0.52
+            radius: win.isFlux ? 3 : 2
             color: win.accent
         }
 
@@ -1413,6 +1572,17 @@ PanelWindow {
 
         MouseArea { anchors.fill: parent; onClicked: Qt.quit() }
 
+        // Внешнее орбитальное кольцо-ореол для flux-dial (вне clip mainCard)
+        Rectangle {
+            visible: win.isFlux
+            anchors.fill: mainCard
+            anchors.margins: -6
+            radius: mainCard.radius + 6
+            color: "transparent"
+            border.width: 1
+            border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.34)
+        }
+
         Rectangle {
             id: mainCard
             anchors.centerIn: parent
@@ -1430,9 +1600,60 @@ PanelWindow {
                 visible: win.isMaterial
                 gradient: Gradient {
                     orientation: Gradient.Vertical
-                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r * 0.22 + 0.07, win.accent.g * 0.22 + 0.07, win.accent.b * 0.26 + 0.11, 0.94) }
-                    GradientStop { position: 0.55; color: Qt.rgba(win.themeBg.r * 0.72 + 0.04, win.themeBg.g * 0.72 + 0.04, win.themeBg.b * 0.78 + 0.07, 0.92) }
-                    GradientStop { position: 1.0; color: Qt.rgba(win.accent.r * 0.12 + 0.05, win.accent.g * 0.09 + 0.04, win.accent.b * 0.18 + 0.09, 0.95) }
+                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r * 0.20 + 0.06, win.accent.g * 0.20 + 0.06, win.accent.b * 0.20 + 0.06, 0.96) }
+                    GradientStop { position: 0.55; color: Qt.rgba(win.themeBg.r * 0.76 + 0.04, win.themeBg.g * 0.76 + 0.04, win.themeBg.b * 0.76 + 0.04, 0.95) }
+                    GradientStop { position: 1.0; color: Qt.rgba(win.themeBg.r * 0.56 + win.accent.r * 0.10 + 0.03, win.themeBg.g * 0.56 + win.accent.g * 0.10 + 0.03, win.themeBg.b * 0.56 + win.accent.b * 0.10 + 0.03, 0.97) }
+                }
+            }
+
+            // Обсидианово-орбитальный фон и концентрические дуги для flux-dial
+            Canvas {
+                id: fluxSettingsCanvas
+                visible: win.isFlux
+                anchors.fill: parent
+                antialiasing: true
+                property color aCol: win.accent
+                onAColChanged: if (visible && available) requestPaint()
+                onVisibleChanged: if (visible && available) requestPaint()
+                onAvailableChanged: if (available) requestPaint()
+                onWidthChanged: if (visible && available) requestPaint()
+                onHeightChanged: if (visible && available) requestPaint()
+
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset(); ctx.clearRect(0, 0, width, height)
+                    const w = width, h = height
+                    const r = Math.round(aCol.r * 255)
+                    const g = Math.round(aCol.g * 255)
+                    const b = Math.round(aCol.b * 255)
+
+                    // 1. Мягкий радиальный рефлекс акцента
+                    const rg = ctx.createRadialGradient(w * 0.56, 36, 12, w * 0.56, 36, w * 0.58)
+                    rg.addColorStop(0.0, "rgba(" + r + "," + g + "," + b + ",0.16)")
+                    rg.addColorStop(0.45, "rgba(" + r + "," + g + "," + b + ",0.05)")
+                    rg.addColorStop(1.0, "rgba(0,0,0,0.0)")
+                    ctx.fillStyle = rg
+                    ctx.fillRect(0, 0, w, h)
+
+                    // 2. Тонкие концентрические орбиты на фоне
+                    ctx.save()
+                    ctx.lineWidth = 1.0
+                    ctx.strokeStyle = "rgba(" + r + "," + g + "," + b + ",0.075)"
+                    ctx.beginPath(); ctx.arc(w * 0.58, 36, 165, 0, Math.PI * 2); ctx.stroke()
+                    ctx.strokeStyle = "rgba(" + r + "," + g + "," + b + ",0.045)"
+                    ctx.beginPath(); ctx.arc(w * 0.58, 36, 290, 0, Math.PI * 2); ctx.stroke()
+                    ctx.strokeStyle = "rgba(" + r + "," + g + "," + b + ",0.030)"
+                    ctx.beginPath(); ctx.arc(w * 0.58, 36, 430, 0, Math.PI * 2); ctx.stroke()
+                    ctx.restore()
+
+                    // 3. Световые дуги-нити вдоль верхней и нижней кромки
+                    const gTop = ctx.createLinearGradient(w * 0.16, 0, w * 0.84, 0)
+                    gTop.addColorStop(0.0, "rgba(" + r + "," + g + "," + b + ",0.0)")
+                    gTop.addColorStop(0.5, "rgba(" + r + "," + g + "," + b + ",0.85)")
+                    gTop.addColorStop(1.0, "rgba(" + r + "," + g + "," + b + ",0.0)")
+                    ctx.fillStyle = gTop
+                    ctx.fillRect(w * 0.16, 0, w * 0.68, 2.0)
+                    ctx.fillRect(w * 0.24, h - 2.0, w * 0.52, 2.0)
                 }
             }
 
@@ -1478,7 +1699,15 @@ PanelWindow {
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         width: 1
-                        color: win.cardBorderColor
+                        color: win.isFlux ? "transparent" : win.cardBorderColor
+                        gradient: win.isFlux ? fluxSideDivGrad : null
+                        Gradient {
+                            id: fluxSideDivGrad; orientation: Gradient.Vertical
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 0.25; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.42) }
+                            GradientStop { position: 0.75; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.42) }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
                     }
 
                     ColumnLayout {
@@ -1491,9 +1720,9 @@ PanelWindow {
                             Layout.bottomMargin: 8
                             spacing: 8
                             Rectangle {
-                                width: 30; height: 30; radius: 8
-                                color: win.accentDim
-                                border.width: 1; border.color: win.accent
+                                width: win.isFlux ? 34 : 30; height: win.isFlux ? 34 : 30; radius: win.isFlux ? 17 : 8
+                                color: win.isFlux ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16) : win.accentDim
+                                border.width: win.isFlux ? 1.5 : 1; border.color: win.accent
                                 Text {
                                     anchors.centerIn: parent
                                     text: "󰒓"
@@ -1570,16 +1799,73 @@ PanelWindow {
                         Layout.leftMargin: 18; Layout.rightMargin: 16; Layout.topMargin: 14; Layout.bottomMargin: 10
                         spacing: 10
 
-                        Text {
+                        readonly property string sectionTitle: {
+                            if (win.activeTab === "visual") return win.tr("settings_nav_visual", win.tr("settings_hdr_visual", "Visual & Appearance"))
+                            if (win.activeTab === "workshop") return win.tr("settings_tab_workshop", "Мастерская")
+                            if (win.activeTab === "network") return win.tr("settings_nav_network", win.tr("settings_hdr_net", "Network & Bluetooth"))
+                            if (win.activeTab === "devices") return win.tr("settings_nav_devices", win.tr("settings_hdr_devices", "Devices & Sound"))
+                            if (win.activeTab === "ai") return win.tr("settings_nav_ai", "ИИ, ключи и приватность")
+                            return win.tr("settings_tab_system", "Система")
+                        }
+
+                        // Орбитальная пилюля-заголовок с градиентными лучами для flux-dial
+                        Item {
+                            visible: win.isFlux
                             Layout.fillWidth: true
-                            text: {
-                                if (win.activeTab === "visual") return win.tr("settings_nav_visual", win.tr("settings_hdr_visual", "Visual & Appearance"))
-                                if (win.activeTab === "workshop") return win.tr("settings_tab_workshop", "Мастерская")
-                                if (win.activeTab === "network") return win.tr("settings_nav_network", win.tr("settings_hdr_net", "Network & Bluetooth"))
-                                if (win.activeTab === "devices") return win.tr("settings_nav_devices", win.tr("settings_hdr_devices", "Devices & Sound"))
-                                if (win.activeTab === "ai") return win.tr("settings_nav_ai", "ИИ, ключи и приватность")
-                                return win.tr("settings_tab_system", "Система")
+                            Layout.preferredHeight: 28
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: fluxHdrPill.left
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: "transparent" }
+                                    GradientStop { position: 1.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.55) }
+                                }
                             }
+
+                            Rectangle {
+                                id: fluxHdrPill
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width - 28, fluxHdrLbl.implicitWidth + 28)
+                                height: 26
+                                radius: 13
+                                color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.14)
+                                border.width: 1
+                                border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.52)
+
+                                Text {
+                                    id: fluxHdrLbl
+                                    anchors.centerIn: parent
+                                    text: parent.parent.parent.sectionTitle.toUpperCase()
+                                    color: win.accent
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    font.pixelSize: 12; font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.left: fluxHdrPill.right
+                                anchors.leftMargin: 12
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.55) }
+                                    GradientStop { position: 1.0; color: "transparent" }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: !win.isFlux
+                            Layout.fillWidth: true
+                            text: parent.sectionTitle
                             color: win.textMain
                             font.family: "JetBrainsMono Nerd Font"
                             font.pixelSize: 16; font.bold: true
@@ -1613,7 +1899,7 @@ PanelWindow {
                         }
                     }
 
-                    Rectangle { Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; height: 1; color: win.cardBorderColor }
+                    Rectangle { visible: !win.isFlux; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; height: 1; color: win.cardBorderColor }
 
                     // Контентный контейнер
                     Item {
@@ -1636,6 +1922,7 @@ PanelWindow {
                                 PillBtn { text: "󰕧 " + win.tr("wall_tab_vid", "Видео"); active: win.visualSubTab === "vid"; onClicked: win.visualSubTab = "vid" }
                                 PillBtn { text: "󰘦 " + win.tr("wall_tab_canvas", "Канвас"); active: win.visualSubTab === "canvas"; onClicked: win.visualSubTab = "canvas" }
                                 PillBtn { text: "󰔎 " + win.tr("profiles_title", "Профили"); active: win.visualSubTab === "profiles"; onClicked: win.visualSubTab = "profiles" }
+                                PillBtn { text: "󰏘 " + win.tr("color_tab", "Цвета"); active: win.visualSubTab === "color"; onClicked: win.visualSubTab = "color" }
                                 Item { Layout.fillWidth: true }
                                 PillBtn {
                                     visible: win.visualSubTab === "img" || win.visualSubTab === "vid"
@@ -1842,6 +2129,12 @@ PanelWindow {
                                             text: "󰑓"
                                             onClicked: if (win.selectedScene) win.resetSceneCfg(win.selectedScene.id)
                                         }
+                                        PillBtn {
+                                            visible: win.selectedScene !== null
+                                            enabledBtn: !win.colorBusy
+                                            text: "󰏘"
+                                            onClicked: if (win.selectedScene) win.applyColorScheme({ source: "canvas", canvasId: win.selectedScene.id })
+                                        }
                                     }
 
                                     Flickable {
@@ -2007,6 +2300,350 @@ PanelWindow {
                                                 Text { Layout.fillWidth: true; text: win.tr("sys_drawer_side", "Сторона шторки (cyber-hud)"); color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12 }
                                                 PillBtn { btnH: 28; text: win.tr("pos_left", "Слева"); active: win.sonaraState.drawerSide === "left"; onClicked: win.patchState({ drawerSide: "left" }) }
                                                 PillBtn { btnH: 28; text: win.tr("pos_right", "Справа"); active: win.sonaraState.drawerSide !== "left"; onClicked: win.patchState({ drawerSide: "right" }) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // --- ЦВЕТА (СВОЙ MATUGEN) ---
+                            Flickable {
+                                visible: win.visualSubTab === "color"
+                                Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                                contentWidth: width; contentHeight: clrPage.implicitHeight
+
+                                ColumnLayout {
+                                    id: clrPage; width: parent.width; spacing: 10
+
+                                    CardBox {
+                                        Layout.fillWidth: true; implicitHeight: clrCustCol.implicitHeight + 20
+                                        ColumnLayout {
+                                            id: clrCustCol; anchors.fill: parent; anchors.margins: 10; spacing: 8
+
+                                            Text { text: "󰌁  " + win.tr("color_custom_hdr", "СВОЙ АКЦЕНТ (HEX)"); color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
+
+                                            Flow {
+                                                Layout.fillWidth: true; spacing: 8
+                                                Repeater {
+                                                    model: win.quickSwatches
+                                                    delegate: Rectangle {
+                                                        id: clrSwDot
+                                                        required property string modelData
+                                                        readonly property bool isSel: (win.colorScheme.source === "custom") && ((win.colorScheme.hex || "").toLowerCase() === modelData.toLowerCase())
+                                                        width: 28; height: 28; radius: 14
+                                                        color: modelData
+                                                        border.width: isSel ? 3 : (clrSwMa.containsMouse ? 2 : 1)
+                                                        border.color: isSel ? "#ffffff" : "#44ffffff"
+                                                        MouseArea {
+                                                            id: clrSwMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                            enabled: !win.colorBusy
+                                                            onClicked: {
+                                                                win.customHexDraft = clrSwDot.modelData
+                                                                win.syncPickerFromHex(clrSwDot.modelData)
+                                                                win.applyColorScheme({ source: "custom", hex: clrSwDot.modelData, scheme: "scheme-fidelity" })
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 8
+                                                Rectangle {
+                                                    width: 30; height: 30; radius: 15
+                                                    color: /^#[0-9a-fA-F]{6}$/.test(clrHexField.text.trim()) ? clrHexField.text.trim() : win.accent
+                                                    border.width: 1; border.color: "#55ffffff"
+                                                }
+                                                TextField {
+                                                    id: clrHexField
+                                                    Layout.fillWidth: true; Layout.preferredHeight: 32
+                                                    Component.onCompleted: text = win.customHexDraft
+                                                    Connections {
+                                                        target: win
+                                                        function onCustomHexDraftChanged() {
+                                                            if (clrHexField.text !== win.customHexDraft) clrHexField.text = win.customHexDraft
+                                                        }
+                                                    }
+                                                    onTextEdited: {
+                                                        win.customHexDraft = text
+                                                        win.syncPickerFromHex(text)
+                                                    }
+                                                    placeholderText: "#d0bcfe"
+                                                    placeholderTextColor: win.dim; color: win.textMain
+                                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
+                                                    leftPadding: 10; rightPadding: 10
+                                                    background: Rectangle { radius: win.ctrlRadius; color: win.cardFillColor; border.width: 1; border.color: clrHexField.activeFocus ? win.accent : win.cardBorderColor }
+                                                    onAccepted: win.applyColorScheme({ source: "custom", hex: text.trim(), scheme: "scheme-fidelity" })
+                                                }
+                                                PillBtn {
+                                                    btnH: 32; active: true; enabledBtn: !win.colorBusy
+                                                    text: win.colorBusy ? "󰑓 ..." : win.tr("common_apply", "Применить")
+                                                    onClicked: win.applyColorScheme({ source: "custom", hex: clrHexField.text.trim(), scheme: "scheme-fidelity" })
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text { text: win.tr("color_presets_hdr", "ГОТОВЫЕ ПРЕСЕТЫ"); color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
+
+                                    GridLayout {
+                                        Layout.fillWidth: true; columns: 4; columnSpacing: 8; rowSpacing: 8
+                                        Repeater {
+                                            model: win.colorPresets
+                                            delegate: Rectangle {
+                                                id: clrPrCard
+                                                required property var modelData
+                                                readonly property bool isAct: win.colorScheme.source === "preset" && win.colorScheme.preset === modelData.id
+                                                Layout.fillWidth: true; Layout.preferredHeight: 46
+                                                radius: win.cardRadius
+                                                color: isAct ? win.accentDim : win.cardFillColor
+                                                border.width: isAct ? 2 : 1
+                                                border.color: isAct ? win.accent : (clrPrMa.containsMouse ? win.accentDim : win.cardBorderColor)
+                                                RowLayout {
+                                                    anchors.fill: parent; anchors.margins: 9; spacing: 8
+                                                    Rectangle {
+                                                        width: 20; height: 20; radius: 10
+                                                        color: clrPrCard.modelData.hex
+                                                        border.width: 1; border.color: "#55ffffff"
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true; elide: Text.ElideRight
+                                                        text: clrPrCard.modelData.name
+                                                        color: win.textMain
+                                                        font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: clrPrCard.isAct
+                                                    }
+                                                }
+                                                MouseArea {
+                                                    id: clrPrMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    enabled: !win.colorBusy
+                                                    onClicked: win.applyColorScheme({ source: "preset", preset: clrPrCard.modelData.id, scheme: clrPrCard.modelData.scheme })
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    CardBox {
+                                        Layout.fillWidth: true; implicitHeight: clrHexRow.implicitHeight + 22
+                                        RowLayout {
+                                            id: clrHexRow
+                                            anchors.fill: parent
+                                            anchors.margins: 11
+                                            spacing: 16
+
+                                            // Шестиугольник светлой поверхности RGB-куба (белый в центре, max(R,G,B) = 255)
+                                            Item {
+                                                id: clrHexWrap
+                                                Layout.preferredWidth: 244
+                                                Layout.preferredHeight: 214
+                                                readonly property real hexR: Math.min(width * 0.46, (height * 0.46) / 0.8660254037844386)
+
+                                                Canvas {
+                                                    id: clrHexCanvas
+                                                    anchors.fill: parent
+                                                    antialiasing: true
+                                                    onWidthChanged: requestPaint()
+                                                    onHeightChanged: requestPaint()
+                                                    onAvailableChanged: if (available) requestPaint()
+                                                    Component.onCompleted: requestPaint()
+
+                                                    onPaint: {
+                                                        const ctx = getContext("2d")
+                                                        ctx.reset()
+                                                        ctx.clearRect(0, 0, width, height)
+                                                        if (width < 20 || height < 20) return
+
+                                                        const cx = width * 0.5
+                                                        const cy = height * 0.5
+                                                        const R = clrHexWrap.hexR
+                                                        const v = []
+                                                        for (let k = 0; k < 6; k++) {
+                                                            const ang = k * Math.PI / 3.0
+                                                            v.push([Math.cos(ang) * R, Math.sin(ang) * R])
+                                                        }
+
+                                                        function paintFace(a, p, b, baseCol, colFromA, colFromB) {
+                                                            ctx.save()
+                                                            ctx.beginPath()
+                                                            ctx.moveTo(cx, cy)
+                                                            ctx.lineTo(cx + a[0], cy + a[1])
+                                                            ctx.lineTo(cx + p[0], cy + p[1])
+                                                            ctx.lineTo(cx + b[0], cy + b[1])
+                                                            ctx.closePath()
+                                                            ctx.clip()
+
+                                                            ctx.globalCompositeOperation = "source-over"
+                                                            ctx.fillStyle = baseCol
+                                                            ctx.fillRect(0, 0, width, height)
+
+                                                            ctx.globalCompositeOperation = "lighter"
+                                                            const n1x = b[0] + 0.5 * a[0], n1y = b[1] + 0.5 * a[1]
+                                                            const g1 = ctx.createLinearGradient(cx, cy, cx + n1x, cy + n1y)
+                                                            g1.addColorStop(0.0, colFromA)
+                                                            g1.addColorStop(1.0, "rgba(0,0,0,0)")
+                                                            ctx.fillStyle = g1
+                                                            ctx.fillRect(0, 0, width, height)
+
+                                                            const n2x = a[0] + 0.5 * b[0], n2y = a[1] + 0.5 * b[1]
+                                                            const g2 = ctx.createLinearGradient(cx, cy, cx + n2x, cy + n2y)
+                                                            g2.addColorStop(0.0, colFromB)
+                                                            g2.addColorStop(1.0, "rgba(0,0,0,0)")
+                                                            ctx.fillStyle = g2
+                                                            ctx.fillRect(0, 0, width, height)
+                                                            ctx.restore()
+                                                        }
+
+                                                        // 3 грани RGB-куба с max(R,G,B) = 255
+                                                        paintFace(v[5], v[0], v[1], "#ff0000", "rgba(0,0,255,1)", "rgba(0,255,0,1)")
+                                                        paintFace(v[1], v[2], v[3], "#00ff00", "rgba(255,0,0,1)", "rgba(0,0,255,1)")
+                                                        paintFace(v[3], v[4], v[5], "#0000ff", "rgba(0,255,0,1)", "rgba(255,0,0,1)")
+
+                                                        // Убираем микрошвы антиалиасинга по 3 внутренним рёбрам (два канала = 255)
+                                                        ctx.save()
+                                                        ctx.beginPath()
+                                                        for (let k = 0; k < 6; k++) {
+                                                            if (k === 0) ctx.moveTo(cx + v[k][0], cy + v[k][1])
+                                                            else ctx.lineTo(cx + v[k][0], cy + v[k][1])
+                                                        }
+                                                        ctx.closePath()
+                                                        ctx.clip()
+
+                                                        ctx.globalCompositeOperation = "source-over"
+                                                        ctx.lineWidth = 1.6
+                                                        const seams = [[v[1], "#ffff00"], [v[3], "#00ffff"], [v[5], "#ff00ff"]]
+                                                        for (let s = 0; s < seams.length; s++) {
+                                                            const pt = seams[s][0]
+                                                            const gs = ctx.createLinearGradient(cx, cy, cx + pt[0], cy + pt[1])
+                                                            gs.addColorStop(0.0, "#ffffff")
+                                                            gs.addColorStop(1.0, seams[s][1])
+                                                            ctx.beginPath()
+                                                            ctx.moveTo(cx, cy)
+                                                            ctx.lineTo(cx + pt[0], cy + pt[1])
+                                                            ctx.strokeStyle = gs
+                                                            ctx.stroke()
+                                                        }
+                                                        ctx.beginPath()
+                                                        ctx.arc(cx, cy, 1.4, 0, Math.PI * 2)
+                                                        ctx.fillStyle = "#ffffff"
+                                                        ctx.fill()
+                                                        ctx.restore()
+
+                                                        // Тонкий внешний контур по 6 граням
+                                                        ctx.beginPath()
+                                                        for (let k = 0; k < 6; k++) {
+                                                            if (k === 0) ctx.moveTo(cx + v[k][0], cy + v[k][1])
+                                                            else ctx.lineTo(cx + v[k][0], cy + v[k][1])
+                                                        }
+                                                        ctx.closePath()
+                                                        ctx.lineWidth = 1.4
+                                                        ctx.strokeStyle = "rgba(255,255,255,0.28)"
+                                                        ctx.stroke()
+                                                    }
+                                                }
+
+                                                // Прицел выбранного цвета
+                                                Rectangle {
+                                                    width: 18; height: 18; radius: 9
+                                                    x: clrHexWrap.width * 0.5 + win.hexNx * clrHexWrap.hexR - width * 0.5
+                                                    y: clrHexWrap.height * 0.5 + win.hexNy * clrHexWrap.hexR - height * 0.5
+                                                    color: win.hexPointToRgb(win.hexNx, win.hexNy).hex
+                                                    border.width: 2.5
+                                                    border.color: "#14141c"
+                                                    Rectangle {
+                                                        anchors.fill: parent; anchors.margins: -1.5; radius: width * 0.5
+                                                        color: "transparent"; border.width: 1.2; border.color: "#ccffffff"
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: clrHexMa
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.CrossCursor
+                                                    function pickAt(mx, my, requireInside) {
+                                                        const nx = (mx - width * 0.5) / Math.max(1.0, clrHexWrap.hexR)
+                                                        const ny = (my - height * 0.5) / Math.max(1.0, clrHexWrap.hexR)
+                                                        const probe = win.hexPointToRgb(nx, ny)
+                                                        if (requireInside && probe.span > 1.06) return
+                                                        win.updateFromHexPoint(nx, ny)
+                                                    }
+                                                    onPressed: mouse => pickAt(mouse.x, mouse.y, true)
+                                                    onPositionChanged: mouse => { if (pressed) pickAt(mouse.x, mouse.y, false) }
+                                                    onDoubleClicked: mouse => {
+                                                        pickAt(mouse.x, mouse.y, true)
+                                                        win.applyColorScheme({ source: "custom", hex: win.customHexDraft, scheme: "scheme-fidelity" })
+                                                    }
+                                                }
+                                            }
+
+                                            // Правая панель: живое превью и точные значения каналов R / G / B (0..255)
+                                            ColumnLayout {
+                                                id: clrHexInfoCol
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                spacing: 10
+                                                readonly property var curRgb: win.parseDraftRgb()
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 10
+                                                    Rectangle {
+                                                        width: 44; height: 44; radius: win.ctrlRadius
+                                                        color: /^#[0-9a-fA-F]{6}$/.test(win.customHexDraft.trim()) ? win.customHexDraft.trim() : win.accent
+                                                        border.width: 1.5; border.color: "#55ffffff"
+                                                    }
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true; spacing: 2
+                                                        Text {
+                                                            text: win.customHexDraft.toUpperCase()
+                                                            color: win.textMain
+                                                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 15; font.bold: true
+                                                        }
+                                                        Text {
+                                                            text: "RGB(" + clrHexInfoCol.curRgb.r + ", " + clrHexInfoCol.curRgb.g + ", " + clrHexInfoCol.curRgb.b + ")"
+                                                            color: win.dim
+                                                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
+                                                        }
+                                                    }
+                                                }
+
+                                                Repeater {
+                                                    model: [
+                                                        { ch: "R", val: clrHexInfoCol.curRgb.r, col: "#ff4d6d" },
+                                                        { ch: "G", val: clrHexInfoCol.curRgb.g, col: "#2ee6a6" },
+                                                        { ch: "B", val: clrHexInfoCol.curRgb.b, col: "#60a5fa" }
+                                                    ]
+                                                    delegate: RowLayout {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true; spacing: 8
+                                                        Text {
+                                                            text: modelData.ch
+                                                            color: modelData.val === 255 ? modelData.col : win.dim
+                                                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true
+                                                            Layout.preferredWidth: 14
+                                                        }
+                                                        Rectangle {
+                                                            Layout.fillWidth: true; height: 8; radius: 4
+                                                            color: "#22ffffff"
+                                                            Rectangle {
+                                                                width: parent.width * (modelData.val / 255.0)
+                                                                height: parent.height; radius: 4
+                                                                color: modelData.col
+                                                            }
+                                                        }
+                                                        Text {
+                                                            text: String(modelData.val)
+                                                            color: modelData.val === 255 ? win.textMain : win.dim
+                                                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: modelData.val === 255
+                                                            Layout.preferredWidth: 28; horizontalAlignment: Text.AlignRight
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                    text: win.tr("color_hex_hint", "Веди по шестиугольнику (белый в центре, макс. яркость 255). Двойной клик — сразу применить.")
+                                                    color: win.dim
+                                                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                                }
                                             }
                                         }
                                     }
@@ -2549,14 +3186,58 @@ PanelWindow {
                             anchors.fill: parent
                             spacing: 10
 
+                            CardBox {
+                                id: aiMasterToggleCard
+                                Layout.fillWidth: true; implicitHeight: aiMasterRow.implicitHeight + 20
+                                RowLayout {
+                                    id: aiMasterRow; anchors.fill: parent; anchors.margins: 10; spacing: 10
+                                    Text { text: win.sonaraState.aiEnabled !== false ? "󰚩" : "󰅌"; color: win.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 18 }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 2
+                                        Text { text: win.tr("ai_master_title", "ИИ-ассистент") + " · " + win.aiName + " (" + win.aiDaemon + ")"; color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
+                                        Text {
+                                            Layout.fillWidth: true; elide: Text.ElideRight
+                                            text: win.sonaraState.aiEnabled !== false
+                                                ? win.tr("ai_master_on_desc", "Включён · Буфер обмена и заметки доступны рядом с ИИ")
+                                                : win.tr("ai_master_off_desc", "Выключен (демон остановлен) · Вместо ИИ открываются Буфер и Заметки")
+                                            color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                        }
+                                    }
+                                    ToggleSwitch {
+                                        checked: win.sonaraState.aiEnabled !== false
+                                        onToggled: v => {
+                                            win.patchState({ aiEnabled: v })
+                                            win.showStatus(v ? win.tr("ai_turned_on", "ИИ-ассистент включён") : win.tr("ai_turned_off", "ИИ-ассистент выключен (вместо него — Буфер и Заметки)"), false)
+                                            aiToggleRefreshTimer.restart()
+                                        }
+                                    }
+                                }
+                            }
+
+                            CardBox {
+                                visible: win.sonaraState.aiEnabled === false
+                                Layout.fillWidth: true; implicitHeight: aiOffCol.implicitHeight + 24
+                                ColumnLayout {
+                                    id: aiOffCol; anchors.fill: parent; anchors.margins: 12; spacing: 6
+                                    Text { text: "󰅌  " + win.tr("ai_off_card_hdr", "Режим без ИИ активен"); color: win.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
+                                    Text {
+                                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                        text: win.tr("ai_off_card_body", "Фоновый демон ИИ остановлен и не запускается при входе в систему. Во всех 4 профилях его место занимают история буфера обмена (cliphist) и быстрые заметки. Включить ИИ обратно можно в любой момент переключателем выше.")
+                                        color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
+                                    }
+                                }
+                            }
+                            Item { visible: win.sonaraState.aiEnabled === false; Layout.fillHeight: true }
+
                             RowLayout {
+                                visible: win.sonaraState.aiEnabled !== false
                                 Layout.fillWidth: true; spacing: 6
                                 PillBtn { text: "󰌋 " + win.tr("ai_tab_online", "Онлайн (.env)"); active: win.aiSubTab === "online"; onClicked: win.aiSubTab = "online" }
                                 PillBtn { text: "󰒋 " + win.tr("ai_tab_offline", "Офлайн (Ollama)"); active: win.aiSubTab === "offline"; onClicked: win.aiSubTab = "offline" }
                                 PillBtn { text: "󰒃 " + win.tr("ai_tab_privacy", "Приватность"); active: win.aiSubTab === "privacy"; onClicked: win.aiSubTab = "privacy" }
                                 Item { Layout.fillWidth: true }
                                 Text {
-                                    text: "nitrad: " + (win.nitraState.state || "offline")
+                                    text: win.aiDaemon + ": " + (win.nitraState.state || "offline")
                                     color: (win.nitraState.state && win.nitraState.state !== "offline") ? "#50fa7b" : win.dim
                                     font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
                                 }
@@ -2564,7 +3245,7 @@ PanelWindow {
 
                             // --- ОНЛАЙН (.env) ---
                             ColumnLayout {
-                                visible: win.aiSubTab === "online"
+                                visible: (win.sonaraState.aiEnabled !== false) && win.aiSubTab === "online"
                                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
 
                                 RowLayout {
@@ -2572,6 +3253,112 @@ PanelWindow {
                                     Text { Layout.fillWidth: true; text: win.envPath + "  " + win.tr("env_perms", "(права 0600, ключи скрыты)"); color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; elide: Text.ElideMiddle }
                                     PillBtn { btnH: 28; active: true; text: "󰐕 " + win.tr("env_add_key", "Добавить ключ"); onClicked: { win.envAddOpen = true; envNameField.text = ""; envValField.text = ""; win.envRevealInput = false; Qt.callLater(() => envNameField.forceActiveFocus()) } }
                                     PillBtn { btnH: 28; text: "󰑓"; onClicked: win.reloadEnv() }
+                                }
+
+                                CardBox {
+                                    id: recApiCard
+                                    Layout.fillWidth: true
+                                    implicitHeight: recApiCol.implicitHeight + 18
+
+                                    ColumnLayout {
+                                        id: recApiCol
+                                        anchors.fill: parent
+                                        anchors.margins: 9
+                                        spacing: 8
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                text: "󰌆"
+                                                color: win.accent
+                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 14
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: win.tr("api_rec_title", "Рекомендуемые бесплатные API-ключи (резерв от 429)")
+                                                color: win.textMain
+                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true
+                                                elide: Text.ElideRight
+                                            }
+                                            PillBtn {
+                                                btnH: 24; px: 10
+                                                text: win.recApiExpanded ? ("󰅃 " + win.tr("common_hide", "Свернуть")) : ("󰅀 " + win.tr("common_show", "Показать"))
+                                                onClicked: { win._recApiTouched = true; win.recApiExpanded = !win.recApiExpanded }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            visible: win.recApiExpanded
+                                            Layout.fillWidth: true
+                                            spacing: 5
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                wrapMode: Text.WordWrap
+                                                text: win.tr("api_rec_hint", "Добавь 2–3 ключа разных провайдеров: при лимите 429 демон автоматически переключится на резервный без пауз.")
+                                                color: win.dim
+                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                            }
+
+                                            Repeater {
+                                                model: win.recApiProviders
+                                                delegate: Rectangle {
+                                                    id: recApiRow
+                                                    required property var modelData
+                                                    readonly property bool hasKey: win.hasEnvKey(modelData.envKey)
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: 38
+                                                    radius: win.ctrlRadius
+                                                    color: win.isMaterial ? win.mixOpaque(0.76, 0.14) : "#220a0c12"
+                                                    border.width: win.isMaterial ? 0 : 1
+                                                    border.color: hasKey ? win.accentDim : win.cardBorderColor
+
+                                                    RowLayout {
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: 10; anchors.rightMargin: 8
+                                                        spacing: 8
+
+                                                        Text {
+                                                            text: recApiRow.hasKey ? "󰄬" : "○"
+                                                            color: recApiRow.hasKey ? "#50fa7b" : win.dim
+                                                            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
+                                                        }
+
+                                                        ColumnLayout {
+                                                            Layout.fillWidth: true; spacing: 0
+                                                            Text {
+                                                                Layout.fillWidth: true; elide: Text.ElideRight
+                                                                text: recApiRow.modelData.name + "  ·  " + recApiRow.modelData.envKey
+                                                                color: win.textMain
+                                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true; elide: Text.ElideRight
+                                                                text: win.tr(recApiRow.modelData.noteKey, recApiRow.modelData.noteEn)
+                                                                color: win.dim
+                                                                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9
+                                                            }
+                                                        }
+
+                                                        PillBtn {
+                                                            btnH: 24; px: 9
+                                                            text: win.tr("api_get_btn", "Получить ↗")
+                                                            onClicked: win.sh("xdg-open " + JSON.stringify(recApiRow.modelData.url) + " >/dev/null 2>&1 &")
+                                                        }
+
+                                                        PillBtn {
+                                                            btnH: 24; px: 9
+                                                            active: !recApiRow.hasKey
+                                                            text: recApiRow.hasKey ? win.tr("common_edit", "Изменить") : ("+ " + win.tr("common_add", "Добавить"))
+                                                            onClicked: win.openAddEnvModal(recApiRow.modelData.envKey)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 ListView {
@@ -2612,7 +3399,7 @@ PanelWindow {
 
                             // --- ОФЛАЙН (OLLAMA) ---
                             ColumnLayout {
-                                visible: win.aiSubTab === "offline"
+                                visible: (win.sonaraState.aiEnabled !== false) && win.aiSubTab === "offline"
                                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
 
                                 CardBox {
@@ -2688,9 +3475,9 @@ PanelWindow {
                                 }
                             }
 
-                            // --- ПРИВАТНОСТЬ И РЕЖИМЫ (подготовка к Этапу 5 nitrad) ---
+                            // --- ПРИВАТНОСТЬ И РЕЖИМЫ (ИИ-демон) ---
                             ColumnLayout {
-                                visible: win.aiSubTab === "privacy"
+                                visible: (win.sonaraState.aiEnabled !== false) && win.aiSubTab === "privacy"
                                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
 
                                 CardBox {
@@ -2733,57 +3520,95 @@ PanelWindow {
                                             Layout.fillWidth: true; spacing: 8
                                             Text {
                                                 Layout.fillWidth: true
-                                                text: "󰍛  " + win.tr("mem_title", "ПАМЯТЬ NITRA (memory.db · {size} KB)", { size: win.memSizeKb.toFixed(1) })
+                                                text: "󰍛  " + win.tr("mem_title", "ПАМЯТЬ {name} (memory.db · {size} KB)", { name: win.aiName.toUpperCase(), size: win.memSizeKb.toFixed(1) })
                                                 color: win.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true
                                             }
                                             PillBtn { btnH: 26; enabledBtn: !win.memLoading; text: "󰑓 " + win.tr("common_refresh", "Обновить"); onClicked: win.reloadMemoryStats() }
                                         }
 
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Column {
-                                                Layout.fillWidth: true; spacing: 2
-                                                Text { text: "󰌾  " + win.tr("mem_local", "Локальная память (local)"); color: "#ffd166"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
-                                                Text {
-                                                    readonly property var ls: (win.memStats && win.memStats.local) ? win.memStats.local : ({ facts: 0, messages: 0, events: 0, game: 0 })
-                                                    text: win.tr("mem_stats", "Факты: {facts}  ·  Сообщения: {messages}  ·  События: {events}  ·  Игры: {games}", { facts: ls.facts, messages: ls.messages, events: ls.events, games: ls.game })
-                                                    color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 6
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 8
+                                                Column {
+                                                    Layout.fillWidth: true; spacing: 2
+                                                    Text { text: "󰌾  " + win.tr("mem_local", "Локальная память (local)"); color: "#ffd166"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
+                                                    Text {
+                                                        readonly property var ls: (win.memStats && win.memStats.local) ? win.memStats.local : ({ facts: 0, messages: 0, events: 0, game: 0 })
+                                                        text: win.tr("mem_stats", "Факты: {facts}  ·  Сообщения: {messages}  ·  События: {events}  ·  Игры: {games}", { facts: ls.facts, messages: ls.messages, events: ls.events, games: ls.game })
+                                                        color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                                    }
+                                                }
+                                                PillBtn {
+                                                    btnH: 28; active: win.memClearScope === "local"
+                                                    text: "󰆴 " + win.tr("notif_clear", "Очистить") + (win.memClearScope === "local" ? " ▾" : " ▸")
+                                                    onClicked: win.memClearScope = (win.memClearScope === "local" ? "" : "local")
                                                 }
                                             }
-                                            PillBtn {
-                                                btnH: 28; active: win.memConfirmKey === "local:facts"
-                                                text: win.memConfirmKey === "local:facts" ? win.tr("common_sure", "Точно?") : win.tr("mem_facts", "Факты")
-                                                onClicked: win.requestMemoryClear("local", "facts")
-                                            }
-                                            PillBtn {
-                                                btnH: 28; active: win.memConfirmKey === "local:all"
-                                                text: win.memConfirmKey === "local:all" ? win.tr("common_sure", "Точно?") : win.tr("notif_clear_all", "Очистить всё")
-                                                onClicked: win.requestMemoryClear("local", "all")
+                                            RowLayout {
+                                                visible: win.memClearScope === "local"
+                                                Layout.fillWidth: true; spacing: 6
+                                                Text { text: "󰆴 " + win.tr("notif_clear", "Очистить") + ":"; color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
+                                                PillBtn {
+                                                    btnH: 26; px: 10; active: win.memConfirmKey === "local:facts"
+                                                    text: win.memConfirmKey === "local:facts" ? win.tr("common_sure", "Точно?") : win.tr("mem_facts", "Факты")
+                                                    onClicked: win.requestMemoryClear("local", "facts")
+                                                }
+                                                PillBtn {
+                                                    btnH: 26; px: 10; active: win.memConfirmKey === "local:messages"
+                                                    text: win.memConfirmKey === "local:messages" ? win.tr("common_sure", "Точно?") : win.tr("mem_messages", "Сообщения")
+                                                    onClicked: win.requestMemoryClear("local", "messages")
+                                                }
+                                                PillBtn {
+                                                    btnH: 26; px: 10; danger: true; active: win.memConfirmKey === "local:all"
+                                                    text: win.memConfirmKey === "local:all" ? win.tr("common_sure", "Точно?") : win.tr("pkg_filter_all", "Все")
+                                                    onClicked: win.requestMemoryClear("local", "all")
+                                                }
+                                                Item { Layout.fillWidth: true }
                                             }
                                         }
 
                                         Rectangle { Layout.fillWidth: true; height: 1; color: win.cardBorderColor }
 
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Column {
-                                                Layout.fillWidth: true; spacing: 2
-                                                Text { text: "󰅟  " + win.tr("mem_shared", "Общая память (shared)"); color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
-                                                Text {
-                                                    readonly property var ss: (win.memStats && win.memStats.shared) ? win.memStats.shared : ({ facts: 0, messages: 0, events: 0, game: 0 })
-                                                    text: win.tr("mem_stats", "Факты: {facts}  ·  Сообщения: {messages}  ·  События: {events}  ·  Игры: {games}", { facts: ss.facts, messages: ss.messages, events: ss.events, games: ss.game })
-                                                    color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 6
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 8
+                                                Column {
+                                                    Layout.fillWidth: true; spacing: 2
+                                                    Text { text: "󰅟  " + win.tr("mem_shared", "Общая память (shared)"); color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true }
+                                                    Text {
+                                                        readonly property var ss: (win.memStats && win.memStats.shared) ? win.memStats.shared : ({ facts: 0, messages: 0, events: 0, game: 0 })
+                                                        text: win.tr("mem_stats", "Факты: {facts}  ·  Сообщения: {messages}  ·  События: {events}  ·  Игры: {games}", { facts: ss.facts, messages: ss.messages, events: ss.events, games: ss.game })
+                                                        color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
+                                                    }
+                                                }
+                                                PillBtn {
+                                                    btnH: 28; active: win.memClearScope === "shared"
+                                                    text: "󰆴 " + win.tr("notif_clear", "Очистить") + (win.memClearScope === "shared" ? " ▾" : " ▸")
+                                                    onClicked: win.memClearScope = (win.memClearScope === "shared" ? "" : "shared")
                                                 }
                                             }
-                                            PillBtn {
-                                                btnH: 28; active: win.memConfirmKey === "shared:facts"
-                                                text: win.memConfirmKey === "shared:facts" ? win.tr("common_sure", "Точно?") : win.tr("mem_facts", "Факты")
-                                                onClicked: win.requestMemoryClear("shared", "facts")
-                                            }
-                                            PillBtn {
-                                                btnH: 28; active: win.memConfirmKey === "shared:all"
-                                                text: win.memConfirmKey === "shared:all" ? win.tr("common_sure", "Точно?") : win.tr("notif_clear_all", "Очистить всё")
-                                                onClicked: win.requestMemoryClear("shared", "all")
+                                            RowLayout {
+                                                visible: win.memClearScope === "shared"
+                                                Layout.fillWidth: true; spacing: 6
+                                                Text { text: "󰆴 " + win.tr("notif_clear", "Очистить") + ":"; color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
+                                                PillBtn {
+                                                    btnH: 26; px: 10; active: win.memConfirmKey === "shared:facts"
+                                                    text: win.memConfirmKey === "shared:facts" ? win.tr("common_sure", "Точно?") : win.tr("mem_facts", "Факты")
+                                                    onClicked: win.requestMemoryClear("shared", "facts")
+                                                }
+                                                PillBtn {
+                                                    btnH: 26; px: 10; active: win.memConfirmKey === "shared:messages"
+                                                    text: win.memConfirmKey === "shared:messages" ? win.tr("common_sure", "Точно?") : win.tr("mem_messages", "Сообщения")
+                                                    onClicked: win.requestMemoryClear("shared", "messages")
+                                                }
+                                                PillBtn {
+                                                    btnH: 26; px: 10; danger: true; active: win.memConfirmKey === "shared:all"
+                                                    text: win.memConfirmKey === "shared:all" ? win.tr("common_sure", "Точно?") : win.tr("pkg_filter_all", "Все")
+                                                    onClicked: win.requestMemoryClear("shared", "all")
+                                                }
+                                                Item { Layout.fillWidth: true }
                                             }
                                         }
                                     }
@@ -2805,11 +3630,34 @@ PanelWindow {
                                 ColumnLayout {
                                     id: langCol; anchors.fill: parent; anchors.margins: 12; spacing: 10
                                     Text { text: "󰗊  " + win.tr("settings_language", "Язык интерфейса"); color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 13; font.bold: true }
-                                    RowLayout {
+                                    Flow {
                                         Layout.fillWidth: true; spacing: 8
-                                        PillBtn { Layout.fillWidth: true; text: "Русский (ru)"; active: win.langCode === "ru"; onClicked: win.setLanguage("ru") }
-                                        PillBtn { Layout.fillWidth: true; text: "Українська (uk)"; active: win.langCode === "uk"; onClicked: win.setLanguage("uk") }
-                                        PillBtn { Layout.fillWidth: true; text: "English (en)"; active: win.langCode === "en"; onClicked: win.setLanguage("en") }
+                                        Repeater {
+                                            model: [
+                                                { code: "en", label: "English (en)" },
+                                                { code: "uk", label: "Українська (uk)" },
+                                                { code: "ru", label: "Русский (ru)" },
+                                                { code: "zh_TW", label: "繁體中文 (臺灣)" },
+                                                { code: "ja", label: "日本語 (ja)" },
+                                                { code: "ko", label: "한국어 (ko)" },
+                                                { code: "tr", label: "Türkçe (tr)" }
+                                            ]
+                                            delegate: PillBtn {
+                                                required property var modelData
+                                                text: modelData.label
+                                                active: win.langCode === modelData.code
+                                                onClicked: win.setLanguage(modelData.code)
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        text: win.tr("meta_greeting", "")
+                                        visible: text.length > 0
+                                        color: win.accent
+                                        opacity: 0.88
+                                        font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11
                                     }
                                 }
                             }

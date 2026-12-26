@@ -84,7 +84,7 @@ def pick_next(kind: str, current_path: str):
 
 def apply_wallpaper(path: str):
     subprocess.run(
-        ["sonara-wallpaper", path],
+        [str(Path.home() / ".local/bin/sonara-wallpaper"), path],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

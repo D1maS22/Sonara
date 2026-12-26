@@ -3,6 +3,7 @@ set -euo pipefail
 
 MODE="link"
 DEFAULT_PROFILE="chroma-stack"
+AI_DAEMON=""
 SKIP_BUILD=0
 
 while [ $# -gt 0 ]; do
@@ -13,6 +14,10 @@ while [ $# -gt 0 ]; do
         --profile)
             shift
             DEFAULT_PROFILE="${1:-chroma-stack}"
+            ;;
+        --daemon)
+            shift
+            AI_DAEMON="${1:-}"
             ;;
         --chroma) DEFAULT_PROFILE="chroma-stack" ;;
         --quad) DEFAULT_PROFILE="quad-frame" ;;
@@ -52,23 +57,64 @@ mkdir -p "$BIN_DIR" "$SONARA_CFG" "$SONARA_DATA" "$SONARA_CACHE" "$NITRA_DATA" \
 place_item() {
     local src="$1"
     local dst="$2"
-    rm -rf "$dst"
+    mkdir -p "$(dirname "$dst")"
     if [ "$MODE" = "link" ]; then
-        ln -s "$src" "$dst"
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then
+            rm -rf "$dst"
+            ln -s "$src" "$dst"
+        else
+            local tmp="${dst}.tmp.$$"
+            ln -sfn "$src" "$tmp"
+            mv -Tf "$tmp" "$dst"
+        fi
     else
-        cp -a "$src" "$dst"
+        if [ -f "$src" ] && [ ! -d "$dst" ]; then
+            local tmp="${dst}.tmp.$$"
+            cp -a "$src" "$tmp"
+            mv -f "$tmp" "$dst"
+        else
+            rm -rf "$dst"
+            cp -a "$src" "$dst"
+        fi
     fi
 }
 
-echo "[1/6] Building native C++ core (sonara-bridged + nitrad)..."
+resolve_daemon_name() {
+    if [ -n "${AI_DAEMON:-}" ]; then
+        printf "%s" "$AI_DAEMON"
+        return
+    fi
+    local from_persona=""
+    if [ -f "$NITRA_DATA/persona.json" ]; then
+        from_persona="$(python3 -c 'import json, sys; d=json.load(open(sys.argv[1], encoding="utf-8")); v=str(d.get("daemon_name","") or "").strip(); print("" if v in ("","auto") else v)' "$NITRA_DATA/persona.json" 2>/dev/null || true)"
+    fi
+    if [ -n "$from_persona" ]; then
+        printf "%s" "$from_persona"
+        return
+    fi
+    local raw clean low
+    raw="$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo "")"
+    raw="${raw%%.*}"
+    clean="$(printf "%s" "$raw" | tr -cd "a-zA-Z0-9_-")"
+    low="${clean,,}"
+    case "$low" in
+        ""|localhost|archlinux|archiso|arch|linux|unknown) printf "sonarad" ;;
+        *d) printf "%s" "$low" ;;
+        *) printf "%sd" "$low" ;;
+    esac
+}
+AI_DAEMON="$(resolve_daemon_name)"
+
+echo "[1/6] Building native C++ core (sonara-bridged + ${AI_DAEMON})..."
 if [ "$SKIP_BUILD" -eq 0 ]; then
     cmake -S "$REPO_DIR/core/sonara-bridged" -B /tmp/sonara-bridged-build -DCMAKE_BUILD_TYPE=Release
     cmake --build /tmp/sonara-bridged-build -j"$(nproc)"
     install -m 755 /tmp/sonara-bridged-build/sonara-bridged "$HYPR_SCRIPTS/sonara-bridged"
 
-    make -C "$REPO_DIR/core/sonara-daemon" -j"$(nproc)"
-    install -m 755 "$REPO_DIR/core/sonara-daemon/nitrad" "$HYPR_SCRIPTS/nitrad"
-    rm -f "$REPO_DIR/core/sonara-daemon/nitrad"
+    make -C "$REPO_DIR/core/sonara-daemon" TARGET="$AI_DAEMON" -j"$(nproc)"
+    install -m 755 "$REPO_DIR/core/sonara-daemon/$AI_DAEMON" "$HYPR_SCRIPTS/$AI_DAEMON"
+    ln -sfn "$HYPR_SCRIPTS/$AI_DAEMON" "$BIN_DIR/$AI_DAEMON"
+    rm -f "$REPO_DIR/core/sonara-daemon/$AI_DAEMON"
 else
     echo "      Skipped (--no-build)"
 fi
@@ -81,6 +127,7 @@ for sc in "$REPO_DIR/configs/hypr/scripts"/*; do
     place_item "$sc" "$HYPR_SCRIPTS/$(basename "$sc")"
 done
 ln -sfn "$HYPR_SCRIPTS/sonara-settings" "$BIN_DIR/sonara-settings"
+ln -sfn "$HYPR_SCRIPTS/sonaractl" "$BIN_DIR/sonaractl"
 
 echo "[3/6] Deploying Quickshell core, 4 profiles, sonara-settings & canvases..."
 place_item "$REPO_DIR/configs/quickshell/shell.qml" "$QS_DIR/shell.qml"
@@ -89,9 +136,7 @@ for prof in "$REPO_DIR/configs/quickshell/profiles"/*; do
     [ -d "$prof" ] || continue
     place_item "$prof" "$QS_DIR/profiles/$(basename "$prof")"
 done
-if [ ! -e "$QS_DIR/profiles/active" ]; then
-    ln -sfn "$QS_DIR/profiles/$DEFAULT_PROFILE" "$QS_DIR/profiles/active"
-fi
+ln -sfn "$QS_DIR/profiles/$DEFAULT_PROFILE" "$QS_DIR/profiles/active"
 
 place_item "$REPO_DIR/configs/sonara-settings" "$HOME/.config/sonara-settings"
 
@@ -138,6 +183,21 @@ place_item "$REPO_DIR/defaults/locales" "$SONARA_DATA/locales"
 [ -f "$HYPR_DIR/colors.lua" ] || cp "$REPO_DIR/defaults/colors.lua" "$HYPR_DIR/colors.lua"
 [ -f "$HYPR_DIR/hyprlock-colors.conf" ] || cp "$REPO_DIR/defaults/hyprlock-colors.conf" "$HYPR_DIR/hyprlock-colors.conf"
 
+# sonara-lock-picker-deploy
+mkdir -p "$HYPR_DIR/hyprlock"
+if [ -d "$REPO_DIR/configs/hypr/hyprlock" ]; then
+    for lprof in "$REPO_DIR/configs/hypr/hyprlock"/*.conf; do
+        [ -f "$lprof" ] || continue
+        place_item "$lprof" "$HYPR_DIR/hyprlock/$(basename "$lprof")"
+    done
+    if [ -f "$HYPR_DIR/hyprlock/$DEFAULT_PROFILE.conf" ]; then
+        ln -sfn "$HYPR_DIR/hyprlock/$DEFAULT_PROFILE.conf" "$HYPR_DIR/hyprlock/active.conf"
+    fi
+fi
+if [ -x "$HYPR_SCRIPTS/sonara-lock-info" ]; then
+    "$HYPR_SCRIPTS/sonara-lock-info" sync-i18n >/dev/null 2>&1 || true
+fi
+
 for f in state.json ai_mode.json lang; do
     [ -f "$SONARA_CFG/$f" ] || cp "$REPO_DIR/defaults/sonara/$f" "$SONARA_CFG/$f"
 done
@@ -153,6 +213,10 @@ if command -v fish >/dev/null 2>&1; then
 fi
 if ! grep -q '$HOME/.local/bin' "$HOME/.bash_profile" 2>/dev/null; then
     printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$HOME/.bash_profile"
+fi
+
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
+    hyprctl reload >/dev/null 2>&1 || true
 fi
 
 echo "Done ($MODE). Active profile: $(basename "$(readlink -f "$QS_DIR/profiles/active")")"

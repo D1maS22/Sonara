@@ -50,7 +50,7 @@ Scope {
     function setLang(code) {
         if (!code || code === langCode) return
         langCode = code
-        sh("mkdir -p ~/.config/sonara && printf '%s\\n' '" + code + "' > ~/.config/sonara/lang && printf 'refresh_lang' > /tmp/qs_bridge_cmd")
+        sh("mkdir -p ~/.config/sonara && printf '%s\\n' '" + code + "' > ~/.config/sonara/lang && printf 'refresh_lang' > /tmp/qs_bridge_cmd && (~/.config/hypr/scripts/sonara-lock-info sync-i18n >/dev/null 2>&1 || true)")
     }
 
     function openSettings(tab) {
@@ -89,6 +89,7 @@ Scope {
     property bool frameAmbi: true
     property bool cornerGlueEnabled: true
     property string meterMode: "battery"  // "battery" | "sysload"
+    property bool aiEnabled: true
     readonly property bool showSysLoad: !hasBattery || meterMode === "sysload"
 
     function applySonaraState(st) {
@@ -100,6 +101,7 @@ Scope {
         if (typeof st.frameAmbi === "boolean") frameAmbi = st.frameAmbi
         if (typeof st.cornerGlueEnabled === "boolean") cornerGlueEnabled = st.cornerGlueEnabled
         if (st.meterMode === "battery" || st.meterMode === "sysload") meterMode = st.meterMode
+        if (typeof st.aiEnabled === "boolean") aiEnabled = st.aiEnabled
         _applyingState = false
     }
 
@@ -110,7 +112,8 @@ Scope {
             barPos: barPos,
             drawerSide: drawerSide,
             cornerGlueEnabled: cornerGlueEnabled,
-            meterMode: meterMode
+            meterMode: meterMode,
+            aiEnabled: aiEnabled
         }
         if (bridgeProc.running) {
             bridgeProc.write("set_state " + JSON.stringify(patch) + "\n")
@@ -176,11 +179,66 @@ Scope {
 
     property var modMapped: [false, false, false, false, false, false, false, false, false, false, false, false, false]
     property var modHeights: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    readonly property var leftModW: [216, 104, 96, 164]
-    readonly property var leftModX: [46, 262, 366, 462]
+    property int barScreenW: 1920
+    property bool hasKbRgb: false
+    property bool hasBacklight: false
+    readonly property bool barCompact: barScreenW > 0 && barScreenW < 1660
+
+    Process {
+        id: hwCapsProc
+        running: true
+        command: ["sh", "-c", "kb=0; [ -e /dev/acer-gkbbl-0 -o -e /dev/acer-gkbbl-static-0 ] && kb=1; bl=0; for d in /sys/class/backlight/*; do [ -e \"$d\" ] && bl=1 && break; done; echo \"$kb $bl\""]
+        stdout: SplitParser {
+            onRead: line => {
+                const p = line.trim().split(" ")
+                if (p.length >= 2) {
+                    root.hasKbRgb = (p[0] === "1")
+                    root.hasBacklight = (p[1] === "1")
+                }
+            }
+        }
+    }
+
+    readonly property var leftBarW: barCompact
+        ? [216, hasKbRgb ? 78 : 0, 62, 110]
+        : [216, hasKbRgb ? 104 : 0, 96, 164]
+    readonly property var leftModW: [216, hasKbRgb ? 104 : 0, 96, 164]
+    readonly property var leftModX: {
+        let out = []
+        let x = leftOffset
+        const maxR = Math.max(leftOffset, barScreenW - rightOffset)
+        for (let i = 0; i < 4; i++) {
+            const bw = leftBarW[i]
+            const pw = leftModW[i]
+            let px = Math.round(x + (bw - pw) / 2)
+            if (px < leftOffset) px = leftOffset
+            if (px + pw > maxR) px = Math.max(leftOffset, maxR - pw)
+            out.push(px)
+            x += bw
+        }
+        return out
+    }
     readonly property int centerModW: 184
-    readonly property var rightModW: [88, 76, 76, 84, 82, 76, 84, 206]
-    readonly property var rightModMargin: [730, 654, 578, 494, 412, 336, 252, 46]
+    readonly property int centerBarW: barCompact ? 68 : centerModW
+    readonly property var rightBarW: barCompact
+        ? [62, 54, hasBacklight ? 60 : 0, 64, 64, 44, 64, 116]
+        : [88, 76, hasBacklight ? 76 : 0, 84, 82, 76, 84, 206]
+    readonly property var rightModW: [88, 76, hasBacklight ? 76 : 0, 84, 82, 76, 84, 206]
+    readonly property var rightModMargin: {
+        let out = new Array(8)
+        let m = rightOffset
+        const maxL = Math.max(rightOffset, barScreenW - leftOffset)
+        for (let j = 7; j >= 0; j--) {
+            const bw = rightBarW[j]
+            const pw = rightModW[j]
+            let pm = Math.round(m - (pw - bw) / 2)
+            if (pm < rightOffset) pm = rightOffset
+            if (pm + pw > maxL) pm = Math.max(rightOffset, maxL - pw)
+            out[j] = pm
+            m += bw
+        }
+        return out
+    }
 
     function setModMapped(idx, val) {
         let copy = modMapped.slice()
@@ -393,6 +451,29 @@ Scope {
         delegating: 0, bridges: [], event: "", event_seq: 0, event_detail: ""
     })
     readonly property string nitraStatus: (nitraState && nitraState.state) ? nitraState.state : "offline"
+    property string _bootAiName: "Sonara"
+    property string _bootAiBadge: "{S}"
+    property string _bootAiDaemon: "sonarad"
+    readonly property string aiName: (nitraState && nitraState.name) ? String(nitraState.name) : _bootAiName
+    readonly property string aiBadge: (nitraState && nitraState.badge) ? String(nitraState.badge) : _bootAiBadge
+    readonly property string aiDaemon: (nitraState && nitraState.daemon) ? String(nitraState.daemon) : _bootAiDaemon
+
+    Process {
+        id: aiIdentProc
+        running: true
+        command: ["python3", root.scriptsDir + "/settings_tool.py", "ai-identity"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (!line.trim()) return
+                try {
+                    const d = JSON.parse(line)
+                    if (d.name) root._bootAiName = String(d.name)
+                    if (d.badge) root._bootAiBadge = String(d.badge)
+                    if (d.daemon) root._bootAiDaemon = String(d.daemon)
+                } catch (e) {}
+            }
+        }
+    }
     property int _lastNitraEventSeq: 0
     signal nitraEvent(string eventName, string detail, int seq)
 
@@ -526,21 +607,21 @@ Scope {
     readonly property var powerItems: isNeonHud ? [
         { key: "S", icon: "\uf186", title: tr("power_sleep", "Сон"),          cmd: "systemctl suspend",  label: "\uf186  " + tr("power_sleep", "Сон") },
         { key: "D", icon: "\uf011", title: tr("power_shutdown", "Выключение"), cmd: "systemctl poweroff", label: "\uf011  " + tr("power_shutdown", "Выключение") },
-        { key: "L", icon: "\uf023", title: tr("power_lock", "Блокировка"),     cmd: "hyprlock",           label: "\uf023  " + tr("power_lock", "Блокировка") },
+        { key: "L", icon: "\uf023", title: tr("power_lock", "Блокировка"),     cmd: "~/.config/hypr/scripts/sonara-lock-info lock",           label: "\uf023  " + tr("power_lock", "Блокировка") },
         { key: "R", icon: "\uf021", title: tr("power_reboot", "Перезагрузка"), cmd: "systemctl reboot",   label: "\uf021  " + tr("power_reboot", "Перезагрузка") }
     ] : [
         { key: "S", icon: "󰤄", title: tr("power_sleep", "Сон"),          cmd: "systemctl suspend",  label: "󰤄  " + tr("power_sleep", "Сон") },
         { key: "D", icon: "󰐥", title: tr("power_shutdown", "Выключение"), cmd: "systemctl poweroff", label: "󰐥  " + tr("power_shutdown", "Выключение") },
-        { key: "L", icon: "󰌾", title: tr("power_lock", "Блокировка"),     cmd: "hyprlock",           label: "󰌾  " + tr("power_lock", "Блокировка") },
+        { key: "L", icon: "󰌾", title: tr("power_lock", "Блокировка"),     cmd: "~/.config/hypr/scripts/sonara-lock-info lock",           label: "󰌾  " + tr("power_lock", "Блокировка") },
         { key: "R", icon: "󰜉", title: tr("power_reboot", "Перезагрузка"), cmd: "systemctl reboot",   label: "󰜉  " + tr("power_reboot", "Перезагрузка") }
     ]
 
     readonly property var nitraVoiceItems: isNeonHud ? [
         { key: "T", label: "🎙  " + tr("nitra_talking", "Живой разговор (Talking)") },
-        { key: "{N}", label: "\uf130  " + tr("nitra_ptt", "Рация (Голосовое)") }
+        { key: root.aiBadge, label: "\uf130  " + tr("nitra_ptt", "Рация (Голосовое)") }
     ] : [
         { key: "T", label: "🎙  " + tr("nitra_talking", "Живой разговор (Talking)") },
-        { key: "{N}", label: "󰔊  " + tr("nitra_ptt", "Рация (Голосовое)") }
+        { key: root.aiBadge, label: "󰔊  " + tr("nitra_ptt", "Рация (Голосовое)") }
     ]
 
     readonly property var kbItems: [
@@ -576,6 +657,7 @@ Scope {
     signal openNitraChatRequested()
 
     function openNitraChat() {
+        if (!aiEnabled) return
         sendBridgeCmd("refresh_drawer")
         if (profileName === "flux-dial") {
             dialSummoned = false
@@ -606,7 +688,7 @@ Scope {
             activeCanvas = ""
             sh("rm -f ~/.cache/qs_canvas_wp")
         }
-        Quickshell.execDetached(["env", "WP=" + path, "fish", "-c", 'set_wallpaper "$WP"'])
+        Quickshell.execDetached(["env", "WP=" + path, "sh", "-c", '$HOME/.local/bin/sonara-wallpaper "$WP"'])
     }
 
     function applyCanvas(cid) {
@@ -642,7 +724,7 @@ Scope {
         if (!name || name === currentTheme) return
         Quickshell.execDetached([
             "setsid", "-f", "env", "QS_NEXT_THEME=" + name,
-            "fish", "-c", 'sleep 0.08; qs_theme "$QS_NEXT_THEME"'
+            "sh", "-c", 'sleep 0.08; $HOME/.local/bin/sonara-theme "$QS_NEXT_THEME"'
         ])
     }
 
@@ -843,6 +925,12 @@ Scope {
     }
 
     function openSubmap(mode, keyText, descText) {
+    // sonara-interactive-toggle
+    if (submapMapped && submapVisible && submapMode === mode && mode !== "nitra_voice") {
+        closeSubmap()
+        return
+    }
+
         submapOpenTimer.stop(); submapFadeTimer.stop(); submapCloseTimer.stop()
         isIgniting = false; inSubmap = true; pickedKey = ""; submapMode = mode
         if (!submapMapped) { submapVisible = false; submapMapped = true; submapOpenTimer.restart() } else { submapVisible = true }
@@ -1063,12 +1151,12 @@ Scope {
                             root.closeSubmap()
                             root.triggerToast(a1, a2, true, false)
                         } else if (kind === "submap_enter") {
-                            if (a1 === "sys_power" || a1 === "kb_rgb" || a1 === "nitra_voice") {
+                            if (a1 === "sys_power" || a1 === "nitra_voice" || a1 === "themes") {
                                 const sp = a2.split(":")
                                 root.openSubmap(a1, sp[0] || "SUPER", sp[1] || root.tr("submap_default", "Субмап"))
                             }
                         } else if (kind === "submap_pick") {
-                            if (a1 === "sys_power" || a1 === "kb_rgb" || a1 === "nitra_voice") {
+                            if (a1 === "sys_power" || a1 === "nitra_voice" || a1 === "themes") {
                                 const sp = a2.split(":")
                                 root.pickSubmapKey(a1, sp[0] || "", sp[1] || "", a1 === "nitra_voice")
                             }
@@ -1081,10 +1169,8 @@ Scope {
                             if (root.inSubmap && !root.isIgniting) root.closeSubmap()
                         } else if (name === "sys_power" && !root.inSubmap) {
                             root.openSubmap("sys_power", "SUPER + S", root.tr("power_system", "Питание системы"))
-                        } else if (name === "kb_rgb" && !root.inSubmap) {
-                            root.openSubmap("kb_rgb", "SUPER + K", root.tr("kb_title", "Подсветка клавиатуры"))
                         } else if (name === "nitra_voice" && !root.inSubmap) {
-                            root.openSubmap("nitra_voice", "{N}", root.tr("nitra_voice_title", "Голосовая связь Nitra"))
+                            root.openSubmap("nitra_voice", root.aiBadge, root.tr("nitra_voice_title", "Голосовая связь · {name}", { name: root.aiName }))
                         }
                     }
                 } catch (e) {

@@ -182,9 +182,9 @@ PanelWindow {
                     })
                 }
 
-                const segs = []
-                let curX = startX
-                let anyOpen = false
+                // Слияние интервалов (sweep-line): гарантирует монотонность без изломов при наложении
+                const activeMods = []
+                const ptsX = [startX, endX]
                 for (let i = 0; i < mods.length; i++) {
                     const m = mods[i]
                     if (m.h <= 1.0) continue
@@ -192,15 +192,34 @@ PanelWindow {
                     const sx1 = Math.max(startX, m.x1)
                     const sx2 = Math.min(endX, m.x2)
                     if (sx2 <= sx1) continue
-                    anyOpen = true
-                    if (sx1 > curX) {
-                        segs.push({ x1: curX, x2: sx1, h: 0, y: ch - hb })
-                    }
-                    segs.push({ x1: sx1, x2: sx2, h: m.h, y: Math.min(ch - hb, ch - m.h + hb) })
-                    curX = sx2
+                    activeMods.push({ x1: sx1, x2: sx2, h: m.h })
+                    ptsX.push(sx1)
+                    ptsX.push(sx2)
                 }
-                if (curX < endX) {
-                    segs.push({ x1: curX, x2: endX, h: 0, y: ch - hb })
+                const anyOpen = activeMods.length > 0
+                const segs = []
+                if (anyOpen) {
+                    ptsX.sort((a, b) => a - b)
+                    const uniqX = [ptsX[0]]
+                    for (let i = 1; i < ptsX.length; i++) {
+                        if (ptsX[i] - uniqX[uniqX.length - 1] > 0.25) uniqX.push(ptsX[i])
+                    }
+                    for (let i = 0; i < uniqX.length - 1; i++) {
+                        const x1 = uniqX[i]
+                        const x2 = uniqX[i + 1]
+                        const mid = (x1 + x2) * 0.5
+                        let maxH = 0
+                        for (let j = 0; j < activeMods.length; j++) {
+                            const am = activeMods[j]
+                            if (mid >= am.x1 && mid <= am.x2 && am.h > maxH) maxH = am.h
+                        }
+                        const yVal = maxH > 0 ? Math.min(ch - hb, ch - maxH + hb) : (ch - hb)
+                        if (segs.length > 0 && Math.abs(segs[segs.length - 1].h - maxH) < 0.1) {
+                            segs[segs.length - 1].x2 = x2
+                        } else {
+                            segs.push({ x1: x1, x2: x2, h: maxH, y: yVal })
+                        }
+                    }
                 }
 
                 ctx.save()

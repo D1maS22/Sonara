@@ -24,8 +24,9 @@ inline constexpr const char *DEFAULT_FORBIDDEN_REGEX =
     R"((?:\brm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*|--recursive|--force)|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|:\(\)\{))";
 
 struct PersonaConfig {
-  std::string name = "Sonara";
-  std::string badge = "{S}";
+  std::string name = "auto";
+  std::string badge = "auto";
+  std::string daemon_name = "auto";
   std::string user_name = "User";
   std::string user_handle = "";
   std::string machine_name = "auto";
@@ -218,15 +219,58 @@ inline std::string detect_ui_lang() {
   return l.empty() ? "en" : l;
 }
 
+inline std::string resolve_auto_ai_name() {
+  char host[128]{};
+  std::string h;
+  if (::gethostname(host, sizeof(host) - 1) == 0 && host[0] != '\0') {
+    h = host;
+  }
+  auto dot = h.find('.');
+  if (dot != std::string::npos) h = h.substr(0, dot);
+  std::string clean;
+  for (unsigned char c : h) {
+    if (std::isalnum(c) || c == '-' || c == '_') clean.push_back(static_cast<char>(c));
+  }
+  std::string low = clean;
+  std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (low.empty() || low == "localhost" || low == "archlinux" || low == "archiso" || low == "arch" || low == "linux" || low == "unknown") {
+    return "Sonara";
+  }
+  clean[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(clean[0])));
+  return clean;
+}
+
+inline std::string make_daemon_name(const std::string &ai_name) {
+  std::string out;
+  for (unsigned char c : ai_name) {
+    if (std::isalnum(c) || c == '-' || c == '_') out.push_back(static_cast<char>(std::tolower(c)));
+  }
+  if (out.empty()) out = "sonara";
+  if (out.back() != 'd') out.push_back('d');
+  return out;
+}
+
+inline std::string make_auto_badge(const std::string &ai_name) {
+  for (unsigned char c : ai_name) {
+    if (std::isalnum(c)) {
+      std::string b = "{";
+      b.push_back(static_cast<char>(std::toupper(c)));
+      b.push_back('}');
+      return b;
+    }
+  }
+  return "{S}";
+}
+
 inline PersonaConfig load_persona(const fs::path &data_dir) {
   PersonaConfig cfg;
   auto j = read_json_file(data_dir / "persona.json");
   cfg.name = trim_copy(j.value("name", cfg.name));
-  if (cfg.name.empty())
-    cfg.name = "Sonara";
+  if (cfg.name.empty() || cfg.name == "auto") cfg.name = resolve_auto_ai_name();
   cfg.badge = trim_copy(j.value("badge", cfg.badge));
-  if (cfg.badge.empty())
-    cfg.badge = "{S}";
+  if (cfg.badge.empty() || cfg.badge == "auto") cfg.badge = make_auto_badge(cfg.name);
+  cfg.daemon_name = trim_copy(j.value("daemon_name", cfg.daemon_name));
+  if (cfg.daemon_name.empty() || cfg.daemon_name == "auto") cfg.daemon_name = make_daemon_name(cfg.name);
 
   cfg.user_name = trim_copy(j.value("user_name", cfg.user_name));
   if (cfg.user_name.empty() || cfg.user_name == "auto") {
@@ -388,7 +432,7 @@ render_template(std::string tpl,
 
 inline std::unordered_map<std::string, std::string>
 make_persona_vars(const PersonaConfig &p) {
-  return {{"assistant_name", p.name},       {"assistant_badge", p.badge},
+  return {{"assistant_name", p.name},       {"assistant_badge", p.badge}, {"daemon_name", p.daemon_name},
           {"user_name", p.user_name},       {"user_handle", p.user_handle},
           {"machine_name", p.machine_name}, {"lang", p.lang}};
 }

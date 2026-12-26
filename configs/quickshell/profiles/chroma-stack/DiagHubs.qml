@@ -13,11 +13,15 @@ Scope {
     readonly property string scriptsDir: Quickshell.env("HOME") + "/.config/hypr/scripts"
 
     property string appSearch: ""
+    property string trToolsTab: "ai"
+    readonly property string effTrToolsTab: (!AppState.aiEnabled && trToolsTab === "ai") ? "clip" : trToolsTab
     property bool wasTyping: false
 
     Connections {
         target: AppState
         function onOpenNitraChatRequested() {
+            if (!AppState.aiEnabled) return
+            root.trToolsTab = "ai"
             MaterialTheme.setTRTab(2)
             MaterialTheme.openTR(true)
         }
@@ -238,7 +242,7 @@ Scope {
         property int px: 11
         signal clicked()
         implicitHeight: 34
-        radius: pill ? (height * 0.5) : 14
+        radius: pill ? 10 : 12
         color: active
             ? MaterialTheme.accentA
             : (ma.containsMouse ? MaterialTheme.tonalHover : (altTone ? MaterialTheme.tonalContainerAlt : MaterialTheme.tonalContainer))
@@ -267,7 +271,7 @@ Scope {
         property bool accentAlt: false
         property int sz: 32; property int px: 13
         signal clicked()
-        implicitWidth: sz; implicitHeight: sz; width: sz; height: sz; radius: sz * 0.5
+        implicitWidth: sz; implicitHeight: sz; width: sz; height: sz; radius: Math.min(10, sz * 0.34)
         color: active
             ? (accentAlt ? MaterialTheme.accentB : MaterialTheme.accentA)
             : (cma.containsMouse ? MaterialTheme.tonalHover : MaterialTheme.tonalContainer)
@@ -367,7 +371,100 @@ Scope {
     }
 
     // =========================================================================
-    // КАСКАДНАЯ ФИЗИЧЕСКАЯ ШТОРКА (фиксированный Z, плавный OutQuint накат, чистая тень)
+    // СКОШЕННАЯ 2-СЛОЙНАЯ ВКЛАДКА-ПЛАСТИНА (в стиле угловых выступов)
+    // =========================================================================
+    component ChamferTabBtn: Item {
+        id: ctb
+        property string text: ""
+        property bool active: false
+        property color colA: MaterialTheme.accentA
+        property color colB: MaterialTheme.accentB
+        signal clicked()
+        implicitHeight: 34
+
+        property real actAnim: active ? 1.0 : 0.0
+        property real hovAnim: ctMa.containsMouse ? 1.0 : 0.0
+        Behavior on actAnim { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
+        Behavior on hovAnim { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        onActAnimChanged: if (ctCvs.available) ctCvs.requestPaint()
+        onHovAnimChanged: if (ctCvs.available) ctCvs.requestPaint()
+
+        Canvas {
+            id: ctCvs
+            anchors.fill: parent
+            antialiasing: true
+            property color cA: ctb.colA
+            property color cB: ctb.colB
+            property color baseC: MaterialTheme.tonalContainer
+            property color hovC: MaterialTheme.tonalHover
+            onCAChanged: requestPaint()
+            onCBChanged: requestPaint()
+            onBaseCChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onAvailableChanged: if (available) requestPaint()
+            Component.onCompleted: requestPaint()
+
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset(); ctx.clearRect(0, 0, width, height)
+                const w = width, h = height
+                if (w < 16 || h < 12) return
+                const a = ctb.actAnim
+                const hv = ctb.hovAnim
+                const lift = 3.5 * a + 1.5 * hv * (1.0 - a)
+
+                // Нижняя выступающая цветная ступенька
+                if (a > 0.02 || hv > 0.02) {
+                    MaterialTheme.traceChamferBox(ctx, 3, 4, w - 3, h - 4, 9, 9, 5, 5, 2)
+                    const gu = ctx.createLinearGradient(0, 0, w, h)
+                    gu.addColorStop(0.0, MaterialTheme.cssRgba(cB, 0.38 + 0.62 * a))
+                    gu.addColorStop(1.0, MaterialTheme.cssRgba(cA, 0.38 + 0.62 * a))
+                    ctx.fillStyle = gu
+                    ctx.fill()
+                }
+
+                // Верхняя скошенная пластина самой вкладки
+                const ty = Math.max(0, 4 - lift)
+                const th = h - 4
+                const tw = w - 3 * a
+                if (a > 0.02) {
+                    ctx.save()
+                    MaterialTheme.traceChamferBox(ctx, 3, 4, w - 3, h - 4, 9, 9, 5, 5, 2)
+                    ctx.clip()
+                    MaterialTheme.drawChamferBoxShadow(ctx, 0, ty, tw, th, 9, 9, 5, 5, 2, 2, 5, 0.48 * a, 4)
+                    ctx.restore()
+                }
+                MaterialTheme.traceChamferBox(ctx, 0, ty, tw, th, 9, 9, 5, 5, 2)
+                if (a > 0.5) {
+                    const gf = ctx.createLinearGradient(0, ty, tw, ty + th)
+                    gf.addColorStop(0.0, MaterialTheme.cssRgba(cA, 1.0))
+                    gf.addColorStop(1.0, MaterialTheme.cssRgba(cB, 1.0))
+                    ctx.fillStyle = gf
+                } else {
+                    ctx.fillStyle = MaterialTheme.cssRgba(hv > 0.2 ? hovC : baseC, 1.0)
+                }
+                ctx.fill()
+            }
+        }
+
+        Text {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: 2 - (ctb.actAnim * 3.5 + ctb.hovAnim * (1.0 - ctb.actAnim) * 1.5)
+            anchors.horizontalCenterOffset: -1.5 * ctb.actAnim
+            width: parent.width - 14
+            text: ctb.text
+            color: ctb.active ? MaterialTheme.onAccent : MaterialTheme.ink
+            font.family: "JetBrainsMono Nerd Font"
+            font.pixelSize: 11; font.bold: true
+            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
+        }
+
+        MouseArea { id: ctMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ctb.clicked() }
+    }
+
+    // =========================================================================
+    // КАСКАДНАЯ СКОШЕННАЯ ШТОРКА (45°-срезы + выступающий цветной гребень + клик)
     // =========================================================================
     component StackedSheet: Item {
         id: sh
@@ -381,6 +478,7 @@ Scope {
         required property color accentStart
         required property color accentEnd
         default property alias innerData: shBody.data
+        signal activated()
 
         readonly property bool isCur: activeIdx === idx
         readonly property bool isBehind: idx < activeIdx
@@ -388,51 +486,42 @@ Scope {
         readonly property int behindDepth: isBehind ? (activeIdx - idx) : 0
         readonly property real contentH: Math.max(160, stageH - 2 * peekH)
 
-        // Фиксированный физический Z-порядок: лист 2 всегда поверх листа 1, лист 1 — поверх листа 0!
         z: idx + 1
 
-        // Ушедшие назад листы плавно сужаются в глубину колоды
-        readonly property real insetX: isBehind ? (behindDepth * 10) : 0
+        readonly property real insetX: isBehind ? (behindDepth * 12) : (isParked ? ((idx - activeIdx) * 4) : 0)
         x: insetX
         width: Math.max(160, stageW - insetX * 2)
-
-        // Листы 0 и 1 имеют запас высоты под закруглённые верхние углы накрывающих их штор (0 щелей!)
         height: idx === 0 ? stageH : (idx === 1 ? (stageH - peekH) : contentH)
 
-        // Плавный каскадный ход по всей высоте панели:
-        // - активный и ушедшие назад стоят наверху (y = idx * peekH)
-        // - ожидающие снизу припаркованы внизу и выглядывают на peekH каждый
         y: {
             if (idx === 0) return 0
             if (idx === 1) return (activeIdx >= 1) ? peekH : contentH
             return (activeIdx >= 2) ? (2 * peekH) : (contentH + peekH)
         }
 
-        // Разная длительность даёт мягкий каскадный эффект при прыжке через 2 вкладки (0 <-> 2)
         readonly property int yAnimMs: {
-            if (idx === 1) return (activeIdx >= 1) ? 340 : 430
-            if (idx === 2) return (activeIdx >= 2) ? 430 : 340
-            return 340
+            if (idx === 1) return (activeIdx >= 1) ? 310 : 390
+            if (idx === 2) return (activeIdx >= 2) ? 390 : 310
+            return 310
         }
 
-        Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutQuint } }
-        Behavior on width { NumberAnimation { duration: 340; easing.type: Easing.OutQuint } }
-        Behavior on y { NumberAnimation { duration: sh.yAnimMs; easing.type: Easing.OutQuint } }
+        Behavior on x { NumberAnimation { duration: 310; easing.type: Easing.OutQuart } }
+        Behavior on width { NumberAnimation { duration: 310; easing.type: Easing.OutQuart } }
+        Behavior on y { NumberAnimation { duration: sh.yAnimMs; easing.type: Easing.OutQuart } }
 
         property color fillAnim: isCur
             ? baseTone
             : (isBehind
-                ? MaterialTheme.mixOpaque(MaterialTheme.surfaceRecessed, peekTone, behindDepth === 1 ? 0.56 : 0.28)
-                : MaterialTheme.mixOpaque(baseTone, peekTone, 0.52))
-        Behavior on fillAnim { ColorAnimation { duration: 280 } }
+                ? MaterialTheme.mixOpaque(MaterialTheme.surfaceRecessed, peekTone, behindDepth === 1 ? 0.62 : 0.34)
+                : MaterialTheme.mixOpaque(baseTone, peekTone, 0.56))
+        Behavior on fillAnim { ColorAnimation { duration: 240 } }
 
-        property real rimAlpha: isCur ? 0.28 : (isBehind ? (behindDepth === 1 ? 0.72 : 0.45) : 0.92)
-        Behavior on rimAlpha { NumberAnimation { duration: 240 } }
+        property real rimAlpha: isCur ? 0.85 : (isBehind ? (behindDepth === 1 ? 0.90 : 0.65) : 1.0)
+        Behavior on rimAlpha { NumberAnimation { duration: 220 } }
 
         onFillAnimChanged: if (sheetCvs.available) sheetCvs.requestPaint()
         onRimAlphaChanged: if (sheetCvs.available) sheetCvs.requestPaint()
 
-        // 100% чистая отрисовка: мягкая тень ТОЛЬКО вдоль изогнутого верхнего гребня + скруглённое тело
         Canvas {
             id: sheetCvs
             readonly property int topShadowPad: 18
@@ -457,58 +546,48 @@ Scope {
                 const P = topShadowPad
                 const bw = sh.width
                 const bh = sh.height
-                const R = 20
+                const C = 16
 
-                // 1. Чистая тень строго по верхнему закруглённому контуру (ложится на нижний лист при накате)
+                // 1. Тень вдоль скошенного верхнего гребня при накате на нижний лист
                 if (sh.idx > 0) {
-                    ctx.save()
-                    ctx.lineCap = "round"
-                    ctx.lineJoin = "round"
-                    for (let i = 7; i >= 1; i--) {
-                        const u = i / 7.0
-                        const a = 0.24 * Math.pow(1.0 - u, 1.9)
-                        ctx.beginPath()
-                        ctx.moveTo(2, P + R)
-                        ctx.quadraticCurveTo(2, P, R, P)
-                        ctx.lineTo(bw - R, P)
-                        ctx.quadraticCurveTo(bw - 2, P, bw - 2, P + R)
-                        ctx.strokeStyle = "rgba(0,0,0," + a.toFixed(4) + ")"
-                        ctx.lineWidth = u * 22.0
-                        ctx.stroke()
-                    }
-                    ctx.restore()
+                    MaterialTheme.drawChamferBoxShadow(ctx, 0, P, bw, bh, C, C, 10, 10, 0, -2, 11, 0.32, 6)
                 }
 
-                // 2. 100% непрозрачное скруглённое тело листа (перекрывает нижнюю половину обводки тени)
-                MaterialTheme.traceRoundedRect(ctx, 0, P, bw, bh, R, R, R, R)
-                ctx.fillStyle = MaterialTheme.cssRgba(sh.fillAnim, 1.0)
-                ctx.fill()
-
-                // 3. Деликатный цветной градиентный кант, обрезанный строго по верхнему радиусу
-                ctx.save()
-                MaterialTheme.traceRoundedRect(ctx, 0, P, bw, bh, R, R, R, R)
-                ctx.clip()
+                // 2. Цветной выступающий верхний кант-ступенька (под телом листа)
+                MaterialTheme.traceChamferBox(ctx, 0, P, bw, bh, C, C, 10, 10, 3)
                 const gRim = ctx.createLinearGradient(0, P, bw, P)
                 gRim.addColorStop(0.0, MaterialTheme.cssRgba(sh.accentStart, sh.rimAlpha))
                 gRim.addColorStop(1.0, MaterialTheme.cssRgba(sh.accentEnd, sh.rimAlpha))
                 ctx.fillStyle = gRim
-                ctx.fillRect(0, P, bw, 3)
-                ctx.restore()
+                ctx.fill()
+
+                // 3. Основное непрозрачное скошенное тело листа (со сдвигом на 4px от верхнего цветного гребня)
+                const lip = sh.isCur ? 3.5 : 5.0
+                MaterialTheme.traceChamferBox(ctx, 0, P + lip, bw, bh - lip, Math.max(8, C - 2), Math.max(8, C - 2), 10, 10, 3)
+                ctx.fillStyle = MaterialTheme.cssRgba(sh.fillAnim, 1.0)
+                ctx.fill()
             }
         }
 
-        // Содержимое листа (остаётся видимым чуть дольше при уходе под шторку, чтобы видеть реальное перекрытие!)
+        // Клик по выглядывающему скошенному выступу сразу переключает вкладку
+        MouseArea {
+            anchors.fill: parent
+            enabled: !sh.isCur
+            cursorShape: Qt.PointingHandCursor
+            onClicked: sh.activated()
+        }
+
         Item {
             id: shBody
             x: 12
-            y: 12
+            y: 14
             width: Math.max(40, parent.width - 24)
-            height: Math.max(40, sh.contentH - 24)
+            height: Math.max(40, sh.contentH - 26)
             clip: true
             enabled: sh.isCur
-            opacity: sh.isCur ? 1.0 : (sh.isBehind ? 0.18 : 0.0)
+            opacity: sh.isCur ? 1.0 : (sh.isBehind ? 0.16 : 0.0)
             visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
     }
 
@@ -546,6 +625,7 @@ Scope {
         readonly property int cardW: 468
         readonly property int cardH: 604
         readonly property int shPad: 26
+        readonly property int stepPad: 22
         readonly property int peekH: 14
 
         property bool mapped: false
@@ -569,8 +649,15 @@ Scope {
             if (hideMakoWhenOpen) AppState.sh("makoctl mode -r qs-hide >/dev/null 2>&1")
         }
 
+        function clamp01(v) { return Math.max(0.0, Math.min(1.0, v)) }
+        function easeQ(t) { const u = 1.0 - clamp01(t); return 1.0 - u * u * u * u }
+        function ease5(t) { const u = 1.0 - clamp01(t); return 1.0 - u * u * u * u * u }
+        readonly property real p1: easeQ(clamp01(prog / 0.62))
+        readonly property real p2: easeQ(clamp01((prog - 0.14) / 0.66))
+        readonly property real p3: ease5(clamp01((prog - 0.26) / 0.74))
+
         Timer { id: kickTimer; interval: 16; onTriggered: if (deck.isOpen) deck.prog = 1.0 }
-        Timer { id: unmapTimer; interval: 220; onTriggered: if (!deck.isOpen) deck.mapped = false }
+        Timer { id: unmapTimer; interval: 240; onTriggered: if (!deck.isOpen) deck.mapped = false }
         Timer {
             id: graceTimer; interval: 720
             onTriggered: if (deck.isOpen && !deck.isPinned && !root.anyInputFocused && !root.pwdDialogOpen && !root.errorLogOpen && !deckHover.hovered && !deck.enteredOnce) deck.requestClose()
@@ -582,8 +669,8 @@ Scope {
 
         Behavior on prog {
             NumberAnimation {
-                duration: deck.isOpen ? 260 : 190
-                easing.type: deck.isOpen ? Easing.OutCubic : Easing.InCubic
+                duration: deck.isOpen ? 340 : 210
+                easing.type: Easing.Linear
             }
         }
 
@@ -592,8 +679,8 @@ Scope {
         anchors.right: !isBL
         anchors.top: !isBL
 
-        implicitWidth: cardW + shPad + 10
-        implicitHeight: cardH + shPad + 10
+        implicitWidth: cardW + shPad + stepPad
+        implicitHeight: cardH + shPad + stepPad
         visible: mapped && !AppState.inFullscreen
 
         exclusionMode: ExclusionMode.Ignore
@@ -619,22 +706,26 @@ Scope {
 
             Item {
                 id: panelMover
-                readonly property real slide: (1.0 - deck.prog) * 72.0
                 width: deck.implicitWidth
                 height: deck.implicitHeight
-                x: deck.isBL ? (-slide) : slide
-                y: deck.isBL ? slide : (-slide)
-                opacity: Math.min(1.0, deck.prog * 2.2)
 
                 Canvas {
                     id: shellCvs
                     anchors.fill: parent
                     antialiasing: true
+                    property real animP: deck.prog
+                    property color sb: MaterialTheme.surfaceBase
+                    property color sb2: MaterialTheme.surfaceBase2
                     property color sd: MaterialTheme.surfaceDeep
                     property color accA: MaterialTheme.accentA
                     property color accB: MaterialTheme.accentB
+                    property color accC: MaterialTheme.accentC
+                    onAnimPChanged: requestPaint()
+                    onSbChanged: requestPaint()
                     onSdChanged: requestPaint()
                     onAccAChanged: requestPaint()
+                    onAccBChanged: requestPaint()
+                    onAccCChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     onHeightChanged: requestPaint()
                     onAvailableChanged: if (available) requestPaint()
@@ -643,40 +734,122 @@ Scope {
                     onPaint: {
                         const ctx = getContext("2d")
                         ctx.reset(); ctx.clearRect(0, 0, width, height)
-                        const cx = deck.isBL ? 6 : deck.shPad
-                        const cy = deck.isBL ? deck.shPad : 6
+                        const isBL = deck.isBL
+                        const dirX = isBL ? -1.0 : 1.0
+                        const dirY = isBL ? 1.0 : -1.0
+
+                        const cx0 = isBL ? 0 : (deck.shPad + deck.stepPad)
+                        const cy0 = isBL ? (deck.shPad + deck.stepPad) : 0
                         const cw = deck.cardW, ch = deck.cardH
+                        const s1 = deck.stepPad
+                        const s2 = Math.round(deck.stepPad * 0.5)
 
-                        MaterialTheme.drawRoundedShadow(ctx, cx, cy, cw, ch, 26, 26, 26, 26, 0, 5, 22, 0.46, 12)
-                        MaterialTheme.traceRoundedRect(ctx, cx, cy, cw, ch, 26, 26, 26, 26)
-                        ctx.fillStyle = MaterialTheme.cssRgba(sd, 1.0)
-                        ctx.fill()
+                        const p1 = deck.p1, p2 = deck.p2, p3 = deck.p3
+                        const dx1 = dirX * (1.0 - p1) * 96, dy1 = dirY * (1.0 - p1) * 96
+                        const dx2 = dirX * (1.0 - p2) * 90, dy2 = dirY * (1.0 - p2) * 90
+                        const dx3 = dirX * (1.0 - p3) * 84, dy3 = dirY * (1.0 - p3) * 84
 
-                        ctx.save()
-                        MaterialTheme.traceRoundedRect(ctx, cx, cy, cw, ch, 26, 26, 26, 26)
-                        ctx.clip()
-                        const gL = ctx.createLinearGradient(cx, cy, cx + cw, cy + ch)
-                        gL.addColorStop(0.0, MaterialTheme.cssRgba(accA, 1.0))
-                        gL.addColorStop(1.0, MaterialTheme.cssRgba(accB, 1.0))
-                        ctx.fillStyle = gL
-                        const barW = 4
-                        if (deck.isBL) {
-                            ctx.fillRect(cx, cy + 28, barW, ch - 28)
-                            ctx.fillRect(cx, cy + ch - barW, cw - 28, barW)
-                        } else {
-                            ctx.fillRect(cx + 28, cy, cw - 28, barW)
-                            ctx.fillRect(cx + cw - barW, cy, barW, ch - 28)
+                        const x1 = (isBL ? cx0 : (cx0 - s1)) + dx1
+                        const y1 = (isBL ? (cy0 - s1) : cy0) + dy1
+                        const w1 = cw + s1, h1 = ch + s1
+
+                        const x2 = (isBL ? cx0 : (cx0 - s2)) + dx2
+                        const y2 = (isBL ? (cy0 - s2) : cy0) + dy2
+                        const w2 = cw + s2, h2 = ch + s2
+
+                        const cx = cx0 + dx3
+                        const cy = cy0 + dy3
+
+                        const c1TL = isBL ? 22 : 24, c1TR = isBL ? 30 : 0,  c1BR = isBL ? 22 : 24, c1BL = isBL ? 0 : 30
+                        const c2TL = isBL ? 20 : 22, c2TR = isBL ? 27 : 0,  c2BR = isBL ? 20 : 22, c2BL = isBL ? 0 : 27
+                        const c3TL = isBL ? 18 : 20, c3TR = isBL ? 24 : 0,  c3BR = isBL ? 18 : 20, c3BL = isBL ? 0 : 24
+
+                        // Слой 1 (нижняя цветовая бронепластина вылетает первой)
+                        if (p1 > 0.01) {
+                            ctx.save()
+                            ctx.globalAlpha = Math.min(1.0, p1 * 1.8)
+                            MaterialTheme.drawChamferBoxShadow(ctx, x1, y1, w1, h1, c1TL, c1TR, c1BR, c1BL, 0, 5, 20, 0.48, 10)
+                            MaterialTheme.traceChamferBox(ctx, x1, y1, w1, h1, c1TL, c1TR, c1BR, c1BL, 4)
+                            const g1 = isBL
+                                ? ctx.createLinearGradient(x1, y1, x1 + w1, y1 + h1)
+                                : ctx.createLinearGradient(x1 + w1, y1, x1, y1 + h1)
+                            g1.addColorStop(0.0, MaterialTheme.cssRgba(accC, 1.0))
+                            g1.addColorStop(0.55, MaterialTheme.cssRgba(accB, 1.0))
+                            g1.addColorStop(1.0, MaterialTheme.cssRgba(accA, 1.0))
+                            ctx.fillStyle = g1
+                            ctx.fill()
+                            ctx.restore()
                         }
-                        ctx.restore()
+
+                        // Слой 2 (средняя акцентная пластина догоняет слой 1)
+                        if (p2 > 0.01) {
+                            ctx.save()
+                            ctx.globalAlpha = Math.min(1.0, p2 * 1.8)
+                            ctx.save()
+                            MaterialTheme.traceChamferBox(ctx, x1, y1, w1, h1, c1TL, c1TR, c1BR, c1BL, 4)
+                            ctx.clip()
+                            MaterialTheme.drawChamferBoxShadow(ctx, x2, y2, w2, h2, c2TL, c2TR, c2BR, c2BL, isBL ? 3 : -3, isBL ? -3 : 3, 12, 0.56, 8)
+                            ctx.restore()
+
+                            MaterialTheme.traceChamferBox(ctx, x2, y2, w2, h2, c2TL, c2TR, c2BR, c2BL, 4)
+                            const g2 = isBL
+                                ? ctx.createLinearGradient(x2, y2 + h2, x2 + w2, y2)
+                                : ctx.createLinearGradient(x2 + w2, y2, x2, y2 + h2)
+                            g2.addColorStop(0.0, MaterialTheme.cssRgba(isBL ? accA : accC, 1.0))
+                            g2.addColorStop(1.0, MaterialTheme.cssRgba(MaterialTheme.mixOpaque(isBL ? accB : accA, MaterialTheme.ink, 0.14), 1.0))
+                            ctx.fillStyle = g2
+                            ctx.fill()
+                            ctx.restore()
+                        }
+
+                        // Слой 3 (верхний тёмный корпус запирает стопку)
+                        if (p3 > 0.01) {
+                            ctx.save()
+                            ctx.globalAlpha = Math.min(1.0, p3 * 1.8)
+                            ctx.save()
+                            MaterialTheme.traceChamferBox(ctx, x2, y2, w2, h2, c2TL, c2TR, c2BR, c2BL, 4)
+                            ctx.clip()
+                            MaterialTheme.drawChamferBoxShadow(ctx, cx, cy, cw, ch, c3TL, c3TR, c3BR, c3BL, isBL ? 3 : -3, isBL ? -3 : 3, 10, 0.60, 7)
+                            ctx.restore()
+
+                            MaterialTheme.traceChamferBox(ctx, cx, cy, cw, ch, c3TL, c3TR, c3BR, c3BL, 4)
+                            const g3 = ctx.createLinearGradient(cx, cy, cx + cw, cy + ch)
+                            g3.addColorStop(0.0, MaterialTheme.cssRgba(sb, 1.0))
+                            g3.addColorStop(0.35, MaterialTheme.cssRgba(sd, 1.0))
+                            g3.addColorStop(1.0, MaterialTheme.cssRgba(sd, 1.0))
+                            ctx.fillStyle = g3
+                            ctx.fill()
+
+                            ctx.save()
+                            MaterialTheme.traceChamferBox(ctx, cx, cy, cw, ch, c3TL, c3TR, c3BR, c3BL, 4)
+                            ctx.clip()
+                            const gRim = ctx.createLinearGradient(cx, cy, cx + cw, cy + ch)
+                            gRim.addColorStop(0.0, MaterialTheme.cssRgba(accA, 0.95))
+                            gRim.addColorStop(1.0, MaterialTheme.cssRgba(accB, 0.95))
+                            ctx.fillStyle = gRim
+                            const bw = 4
+                            if (isBL) {
+                                ctx.fillRect(cx, cy + 20, bw, ch - 20)
+                                ctx.fillRect(cx, cy + ch - bw, cw - 20, bw)
+                            } else {
+                                ctx.fillRect(cx + 20, cy, cw - 20, bw)
+                                ctx.fillRect(cx + cw - bw, cy, bw, ch - 20)
+                            }
+                            ctx.restore()
+                            ctx.restore()
+                        }
                     }
                 }
 
                 Item {
                     id: cardInner
-                    x: (deck.isBL ? 6 : deck.shPad) + 12
-                    y: (deck.isBL ? deck.shPad : 6) + 12
-                    width: deck.cardW - 24
-                    height: deck.cardH - 24
+                    readonly property real dx3: (deck.isBL ? -1.0 : 1.0) * (1.0 - deck.p3) * 84
+                    readonly property real dy3: (deck.isBL ? 1.0 : -1.0) * (1.0 - deck.p3) * 84
+                    x: (deck.isBL ? 0 : (deck.shPad + deck.stepPad)) + 14 + dx3
+                    y: (deck.isBL ? (deck.shPad + deck.stepPad) : 0) + 14 + dy3
+                    width: deck.cardW - 28
+                    height: deck.cardH - 28
+                    opacity: Math.min(1.0, deck.p3 * 1.7)
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -686,7 +859,7 @@ Scope {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: deck.isBL ? 46 : 56
-                            radius: 18
+                            radius: 12
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
                                 GradientStop { position: 0.0; color: deck.isBL ? MaterialTheme.tonalContainer : MaterialTheme.accentA }
@@ -732,42 +905,38 @@ Scope {
                             }
                         }
 
-                        // Симметричная панель вкладок (единственный переключатель)
-                        Rectangle {
+                        // Скошенные 2-слойные вкладки-пластины (в тон каждой шторке)
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 38
-                            radius: 19
-                            color: MaterialTheme.surfaceBase
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                spacing: 4
-                                M3Btn {
-                                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
-                                    implicitHeight: 30
-                                    text: deck.tab0Icon + " " + deck.tab0Label
-                                    active: deck.activeIdx === 0
-                                    onClicked: deck.selectTab(0)
-                                }
-                                M3Btn {
-                                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
-                                    implicitHeight: 30
-                                    text: deck.tab1Icon + " " + deck.tab1Label
-                                    active: deck.activeIdx === 1
-                                    onClicked: deck.selectTab(1)
-                                }
-                                M3Btn {
-                                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
-                                    implicitHeight: 30
-                                    text: deck.tab2Icon + " " + deck.tab2Label
-                                    active: deck.activeIdx === 2
-                                    onClicked: deck.selectTab(2)
-                                }
+                            Layout.fillHeight: false
+                            Layout.minimumHeight: 36
+                            Layout.preferredHeight: 36
+                            Layout.maximumHeight: 36
+                            spacing: 6
+                            ChamferTabBtn {
+                                Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+                                text: deck.tab0Icon + " " + deck.tab0Label
+                                active: deck.activeIdx === 0
+                                colA: MaterialTheme.accentA; colB: MaterialTheme.accentB
+                                onClicked: deck.selectTab(0)
+                            }
+                            ChamferTabBtn {
+                                Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+                                text: deck.tab1Icon + " " + deck.tab1Label
+                                active: deck.activeIdx === 1
+                                colA: MaterialTheme.accentC; colB: MaterialTheme.accentA
+                                onClicked: deck.selectTab(1)
+                            }
+                            ChamferTabBtn {
+                                Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+                                text: deck.tab2Icon + " " + deck.tab2Label
+                                active: deck.activeIdx === 2
+                                colA: MaterialTheme.accentB; colB: MaterialTheme.accentC
+                                onClicked: deck.selectTab(2)
                             }
                         }
 
-                        // Каскадная сцена 3 физических штор (строгий clip + точные скруглённые нижние углы)
+                        // Каскадная сцена 3 скошенных бронештор (клик по выступающему гребню переключает вкладку)
                         Item {
                             id: shutterStage
                             Layout.fillWidth: true
@@ -782,6 +951,7 @@ Scope {
                                 baseTone: MaterialTheme.surfaceBase
                                 peekTone: MaterialTheme.tonalContainer
                                 accentStart: MaterialTheme.accentA; accentEnd: MaterialTheme.accentB
+                                onActivated: deck.selectTab(0)
                                 Item { id: s0Body; anchors.fill: parent }
                             }
 
@@ -792,6 +962,7 @@ Scope {
                                 baseTone: MaterialTheme.surfaceBase2
                                 peekTone: MaterialTheme.tonalContainerCool
                                 accentStart: MaterialTheme.accentC; accentEnd: MaterialTheme.accentA
+                                onActivated: deck.selectTab(1)
                                 Item { id: s1Body; anchors.fill: parent }
                             }
 
@@ -802,16 +973,17 @@ Scope {
                                 baseTone: MaterialTheme.surfaceAlt
                                 peekTone: MaterialTheme.tonalContainerAlt
                                 accentStart: MaterialTheme.accentB; accentEnd: MaterialTheme.accentC
+                                onActivated: deck.selectTab(2)
                                 Item { id: s2Body; anchors.fill: parent }
                             }
 
-                            // Точные 20px скруглители нижних углов сцены (чтобы припаркованные слои не обрезались углом)
+                            // 45° скосы нижних углов сцены (в тон бронекорпусу)
                             Canvas {
                                 z: 50
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
-                                height: 22
+                                height: 16
                                 antialiasing: true
                                 property color sd: MaterialTheme.surfaceDeep
                                 onSdChanged: requestPaint()
@@ -820,26 +992,13 @@ Scope {
                                 Component.onCompleted: requestPaint()
                                 onPaint: {
                                     const ctx = getContext("2d")
-                                    ctx.reset()
-                                    ctx.clearRect(0, 0, width, height)
-                                    const r = 20
-                                    const h = height
-                                    const w = width
+                                    ctx.reset(); ctx.clearRect(0, 0, width, height)
+                                    const c = 11, h = height, w = width
                                     ctx.fillStyle = MaterialTheme.cssRgba(sd, 1.0)
-                                    // Нижний левый уголок
                                     ctx.beginPath()
-                                    ctx.moveTo(0, h - r)
-                                    ctx.quadraticCurveTo(0, h, r, h)
-                                    ctx.lineTo(0, h)
-                                    ctx.closePath()
-                                    ctx.fill()
-                                    // Нижний правый уголок
+                                    ctx.moveTo(0, h - c); ctx.lineTo(c, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill()
                                     ctx.beginPath()
-                                    ctx.moveTo(w, h - r)
-                                    ctx.quadraticCurveTo(w, h, w - r, h)
-                                    ctx.lineTo(w, h)
-                                    ctx.closePath()
-                                    ctx.fill()
+                                    ctx.moveTo(w, h - c); ctx.lineTo(w - c, h); ctx.lineTo(w, h); ctx.closePath(); ctx.fill()
                                 }
                             }
                         }
@@ -851,12 +1010,12 @@ Scope {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: -2
+                        anchors.bottomMargin: 0; anchors.leftMargin: 6
                         height: 28
                         z: 65
                         Rectangle {
-                            Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 14
-                            color: trClsMa.containsMouse ? MaterialTheme.accentA : MaterialTheme.surfaceDeep
+                            Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
+                            color: trClsMa.containsMouse ? MaterialTheme.accentA : MaterialTheme.tonalContainer
                             Behavior on color { ColorAnimation { duration: 120 } }
                             Text {
                                 anchors.centerIn: parent; text: "\uf00d"
@@ -872,8 +1031,8 @@ Scope {
                     MouseArea {
                         z: 62
                         width: 44; height: 44
-                        x: deck.isBL ? -12 : (parent.width - width + 12)
-                        y: deck.isBL ? (parent.height - height + 12) : -12
+                        x: deck.isBL ? -14 : (parent.width - width + 14)
+                        y: deck.isBL ? (parent.height - height + 14) : -14
                         cursorShape: Qt.PointingHandCursor
                         onClicked: deck.togglePin()
                     }
@@ -1090,9 +1249,9 @@ Scope {
                         AppState.wpPaused = false
                         if (AppState.activeCanvas !== "") { AppState.activeCanvas = ""; AppState.sh("rm -f ~/.cache/qs_canvas_wp") }
                         if (AppState.wallTab === "vid") {
-                            AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                            AppState.sh('f=$(find "$HOME/Videos/WP_Videos" -maxdepth 1 -type f \\( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.webm" -o -iname "*.mov" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                         } else {
-                            AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" sonara-wallpaper "$WP"')
+                            AppState.sh('f=$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \\) | shuf -n1); [ -n "$f" ] && WP="$f" $HOME/.local/bin/sonara-wallpaper "$WP"')
                         }
                     }
                 }
@@ -1343,7 +1502,7 @@ Scope {
         deckTitle: AppState.tr("common_system", "Control & Nitra")
         tab0Icon: "󰒓"; tab0Label: AppState.tr("common_system", "System")
         tab1Icon: "󰂚"; tab1Label: AppState.tr("drawer_notifs", "Events")
-        tab2Icon: "{N}"; tab2Label: "Nitra AI"
+        tab2Icon: AppState.aiEnabled ? AppState.aiBadge : "󰅌"; tab2Label: AppState.aiEnabled ? (AppState.aiName + " AI") : AppState.tr("clip_short", "Буфер")
         hideMakoWhenOpen: true
         needsKeyboard: MaterialTheme.trTabIdx === 2
         onSelectTab: idx => MaterialTheme.setTRTab(idx)
@@ -1461,16 +1620,17 @@ Scope {
 
                 Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
-                    radius: 18; color: MaterialTheme.tonalContainerCool
+                    radius: 14; color: MaterialTheme.tonalContainerCool
 
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 9; spacing: 6
-                        Text { text: "󰕾  " + AppState.tr("sys_mixer", "Mixer"); color: MaterialTheme.accentC; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
+                        Text { text: "󰎈  " + AppState.tr("sys_media", "Media"); color: MaterialTheme.accentC; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
                         RowLayout {
-                            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 6
-                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; text: "󰒓 " + AppState.tr("sys_mixer", "Mixer"); onClicked: AppState.sh("setsid -f pavucontrol >/dev/null 2>&1") }
-                            M3CircleBtn { sz: 32; px: 13; icon: "󰝟"; active: AppState.volMuted; onClicked: AppState.sh("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle; printf 'refresh_fast' > /tmp/qs_bridge_cmd") }
-                            M3CircleBtn { sz: 32; px: 13; icon: "󰍭"; active: AppState.micMuted; onClicked: AppState.sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; printf 'refresh_fast' > /tmp/qs_bridge_cmd") }
+                            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 5
+                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; text: "󰒮"; onClicked: AppState.sh("playerctl previous") }
+                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; active: true; text: "󰐎"; onClicked: AppState.sh("playerctl play-pause") }
+                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; text: "󰒭"; onClicked: AppState.sh("playerctl next") }
+                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; altTone: true; text: "󰕾"; onClicked: AppState.sh("setsid -f pavucontrol >/dev/null 2>&1") }
                         }
                     }
                 }
@@ -1542,7 +1702,7 @@ Scope {
                 Layout.preferredHeight: 44
                 spacing: 7
                 M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; px: 12; active: true; text: "󰒓  " + AppState.tr("settings_title", "Settings"); onClicked: { MaterialTheme.closeTR(); AppState.openSettings("visual") } }
-                M3CircleBtn { sz: 44; px: 15; icon: "󰌾"; onClicked: { MaterialTheme.closeTR(); AppState.sh("hyprlock") } }
+                M3CircleBtn { sz: 44; px: 15; icon: "󰌾"; onClicked: { MaterialTheme.closeTR(); AppState.sh("~/.config/hypr/scripts/sonara-lock-info lock") } }
                 M3CircleBtn { sz: 44; px: 15; icon: "󰤄"; onClicked: { MaterialTheme.closeTR(); AppState.sh("systemctl suspend") } }
                 M3CircleBtn { sz: 44; px: 15; icon: "󰜉"; onClicked: AppState.sh("systemctl reboot") }
                 M3CircleBtn { sz: 44; px: 15; icon: "󰐥"; accentAlt: true; onClicked: AppState.sh("systemctl poweroff") }
@@ -1611,81 +1771,99 @@ Scope {
             }
         }
 
-        // СЛОЙ 2: NITRA AI
+        // СЛОЙ 2: NITRA AI / БУФЕР ОБМЕНА / ЗАМЕТКИ
         sheet2Content: ColumnLayout {
             anchors.fill: parent; spacing: 8
 
             RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; text: "🎙 " + AppState.tr("nitra_live_short", "Live chat"); onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then '" + root.scriptsDir + "/nitra_voice.sh' stop_live; else '" + root.scriptsDir + "/nitra_voice.sh' start_live; fi") }
-                M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; altTone: true; text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)"); onClicked: AppState.sh("'" + root.scriptsDir + "/nitra_voice.sh' ptt_start") }
+                Layout.fillWidth: true; spacing: 5
+                M3Btn { visible: AppState.aiEnabled; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 28; text: AppState.aiBadge + " AI"; active: root.effTrToolsTab === "ai"; onClicked: root.trToolsTab = "ai" }
+                M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 28; text: "󰅌 " + AppState.tr("clip_short", "Буфер"); active: root.effTrToolsTab === "clip"; onClicked: root.trToolsTab = "clip" }
+                M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 28; text: "󰠮 " + AppState.tr("notes_short", "Заметки"); active: root.effTrToolsTab === "notes"; onClicked: root.trToolsTab = "notes" }
             }
 
-            ListView {
-                id: chatLv
-                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 7
-                verticalLayoutDirection: ListView.BottomToTop
-                model: AppState.chatMsgs ? AppState.chatMsgs.slice().reverse() : []
+            ColumnLayout {
+                visible: root.effTrToolsTab === "ai"
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
 
-                delegate: Item {
-                    id: ci; required property var modelData
-                    readonly property bool isCmd: modelData.role === "cmd"
-                    readonly property bool isUser: modelData.role === "user"
-                    width: ListView.view.width
-                    height: isCmd ? (cb.height + 4) : mc.height
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; text: "🎙 " + AppState.tr("nitra_live_short", "Live chat"); onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " stop_live; else " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " start_live; fi") }
+                    M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; altTone: true; text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)"); onClicked: AppState.sh(JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " ptt_start") }
+                }
 
-                    Rectangle {
-                        id: cb; visible: ci.isCmd
-                        width: Math.min(parent.width, cl.implicitWidth + 18); height: 24; radius: 12; color: MaterialTheme.surfaceDeep
-                        Text { id: cl; anchors.verticalCenter: parent.verticalCenter; x: 10; width: parent.width - 20; text: "\uf120 " + AppState.tr("chat_cmd_done", "Executed:") + " " + (ci.modelData.content || ""); elide: Text.ElideRight; color: MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
-                    }
+                ListView {
+                    id: chatLv
+                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 7
+                    verticalLayoutDirection: ListView.BottomToTop
+                    model: AppState.chatMsgs ? AppState.chatMsgs.slice().reverse() : []
 
-                    Rectangle {
-                        id: mc; visible: !ci.isCmd
-                        width: parent.width; height: mcol.implicitHeight + 16; radius: 14
-                        color: ci.isUser ? MaterialTheme.tonalContainerAlt : MaterialTheme.tonalContainer
-                        Column {
-                            id: mcol; anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 3
-                            RowLayout {
-                                width: parent.width
-                                Text { text: ci.isUser ? AppState.tr("chat_you", "You") : "{N} Nitra"; color: ci.isUser ? MaterialTheme.accentB : MaterialTheme.accentA; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true; Layout.fillWidth: true }
-                                Rectangle {
-                                    visible: !!(ci.modelData.scope && ci.modelData.scope.length > 0)
-                                    readonly property bool isLoc: ci.modelData.scope === "local"
-                                    Layout.preferredWidth: scLbl.implicitWidth + 10; Layout.preferredHeight: 15; radius: 7.5
-                                    color: isLoc ? Qt.color("#4a3614") : MaterialTheme.surfaceDeep
-                                    Text { id: scLbl; anchors.centerIn: parent; text: parent.isLoc ? "󰌾 " + AppState.tr("scope_local", "local") : "󰅟 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? Qt.color("#ffd166") : MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 8; font.bold: parent.isLoc }
+                    delegate: Item {
+                        id: ci; required property var modelData
+                        readonly property bool isCmd: modelData.role === "cmd"
+                        readonly property bool isUser: modelData.role === "user"
+                        width: ListView.view.width
+                        height: isCmd ? (cb.height + 4) : mc.height
+
+                        Rectangle {
+                            id: cb; visible: ci.isCmd
+                            width: Math.min(parent.width, cl.implicitWidth + 18); height: 24; radius: 12; color: MaterialTheme.surfaceDeep
+                            Text { id: cl; anchors.verticalCenter: parent.verticalCenter; x: 10; width: parent.width - 20; text: " " + AppState.tr("chat_cmd_done", "Executed:") + " " + (ci.modelData.content || ""); elide: Text.ElideRight; color: MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
+                        }
+
+                        Rectangle {
+                            id: mc; visible: !ci.isCmd
+                            width: parent.width; height: mcol.implicitHeight + 16; radius: 14
+                            color: ci.isUser ? MaterialTheme.tonalContainerAlt : MaterialTheme.tonalContainer
+                            Column {
+                                id: mcol; anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 3
+                                RowLayout {
+                                    width: parent.width
+                                    Text { text: ci.isUser ? AppState.tr("chat_you", "You") : (AppState.aiBadge + " " + AppState.aiName); color: ci.isUser ? MaterialTheme.accentB : MaterialTheme.accentA; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true; Layout.fillWidth: true }
+                                    Rectangle {
+                                        visible: !!(ci.modelData.scope && ci.modelData.scope.length > 0)
+                                        readonly property bool isLoc: ci.modelData.scope === "local"
+                                        Layout.preferredWidth: scLbl.implicitWidth + 10; Layout.preferredHeight: 15; radius: 7.5
+                                        color: isLoc ? Qt.color("#4a3614") : MaterialTheme.surfaceDeep
+                                        Text { id: scLbl; anchors.centerIn: parent; text: parent.isLoc ? "󰌾 " + AppState.tr("scope_local", "local") : "󰅟 " + AppState.tr("scope_shared", "shared"); color: parent.isLoc ? Qt.color("#ffd166") : MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 8; font.bold: parent.isLoc }
+                                    }
+                                    Text { text: ci.modelData.time || ""; color: MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                                 }
-                                Text { text: ci.modelData.time || ""; color: MaterialTheme.inkDim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
+                                Text { width: parent.width; text: ci.modelData.content || ""; color: MaterialTheme.ink; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                             }
-                            Text { width: parent.width; text: ci.modelData.content || ""; color: MaterialTheme.ink; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                         }
                     }
                 }
+
+                TextField {
+                    id: nitraFld
+                    Layout.fillWidth: true; Layout.preferredHeight: 38
+                    placeholderText: AppState.tr("chat_placeholder", "Message {name}...", { name: AppState.aiName })
+                    placeholderTextColor: MaterialTheme.inkDim; color: MaterialTheme.ink
+                    font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
+                    leftPadding: 15; rightPadding: 15
+                    onActiveFocusChanged: root.focusCounter += (activeFocus ? 1 : -1)
+                    background: Rectangle { radius: 19; color: nitraFld.activeFocus ? MaterialTheme.surfaceInputFocus : MaterialTheme.surfaceInput }
+                    onTextChanged: {
+                        const isTyp = text.trim().length > 0
+                        if (isTyp !== root.wasTyping) { root.wasTyping = isTyp; AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]") }
+                    }
+                    onAccepted: {
+                        const txt = text.trim(); if (!txt) return
+                        root.wasTyping = false; text = ""
+                        AppState.appendLocalUserMsg(txt); chatLv.positionViewAtBeginning(); AppState.sendNitra(txt)
+                    }
+                }
             }
 
-            TextField {
-                id: nitraFld
-                Layout.fillWidth: true; Layout.preferredHeight: 38
-                placeholderText: AppState.tr("chat_placeholder", "Message Nitra...")
-                placeholderTextColor: MaterialTheme.inkDim; color: MaterialTheme.ink
-                font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12; font.bold: true
-                leftPadding: 15; rightPadding: 15
-                onActiveFocusChanged: root.focusCounter += (activeFocus ? 1 : -1)
-                background: Rectangle {
-                    radius: 19
-                    color: nitraFld.activeFocus ? MaterialTheme.surfaceInputFocus : MaterialTheme.surfaceInput
-                }
-                onTextChanged: {
-                    const isTyp = text.trim().length > 0
-                    if (isTyp !== root.wasTyping) { root.wasTyping = isTyp; AppState.sendNitra("[TYPING:" + (isTyp ? "1" : "0") + "]") }
-                }
-                onAccepted: {
-                    const txt = text.trim(); if (!txt) return
-                    root.wasTyping = false; text = ""
-                    AppState.appendLocalUserMsg(txt); chatLv.positionViewAtBeginning(); AppState.sendNitra(txt)
-                }
+            ClipNotesView {
+                visible: root.effTrToolsTab !== "ai"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                mode: root.effTrToolsTab
+                activeView: MaterialTheme.trOpen && MaterialTheme.trTabIdx === 2 && root.effTrToolsTab !== "ai"
+                onInputFocusedChanged: root.focusCounter += (inputFocused ? 1 : -1)
             }
         }
     }

@@ -9,8 +9,7 @@ Scope {
 
     Component.onCompleted: AppState.configureProfile("chroma-stack", "chroma-stack", "chroma-stack")
 
-    // 34px резерв (+ 16px gaps_out = 50px): все 3 макета в покое не касаются окон и открывают Амби-Сферы
-    readonly property int edgePad: 34
+    readonly property int edgePad: 45
 
     DiagStage {}
     DiagHubs {}

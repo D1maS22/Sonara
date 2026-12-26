@@ -883,7 +883,7 @@ PanelWindow {
                     AppState.bg.b * (1.0 - batStrength * 0.65) + bat.b * (batStrength * 0.65),
                     0.84
                 ))
-                bgGrad.addColorStop(1.0, AppState.glassTint(0.84))
+                bgGrad.addColorStop(1.0, Qt.rgba(0.032, 0.038, 0.068, 0.92))
                 ctx.fillStyle = bgGrad
                 ctx.fill()
 
@@ -1138,7 +1138,7 @@ PanelWindow {
         ArcHintIcon { id: hintTop;    axis: "top";    iconGlyph: "󰒓"; ax: 0;  ay: -1 }
         ArcHintIcon { id: hintBottom; axis: "bottom"; iconGlyph: "󰀻"; ax: 0;  ay: 1 }
         ArcHintIcon { id: hintLeft;   axis: "left";   iconGlyph: "󰂚"; ax: -1; ay: 0 }
-        ArcHintIcon { id: hintRight;  axis: "right";  iconGlyph: "{N}"; ax: 1; ay: 0 }
+        ArcHintIcon { id: hintRight;  axis: "right";  iconGlyph: AppState.aiEnabled ? AppState.aiBadge : "󰅌"; ax: 1; ay: 0 }
 
         MouseArea {
             id: dialMouse
@@ -1450,7 +1450,7 @@ PanelWindow {
     EdgeArcHint { id: topHint;    axis: "top";    iconGlyph: "󰒓" }
     EdgeArcHint { id: bottomHint; axis: "bottom"; iconGlyph: "󰀻" }
     EdgeArcHint { id: leftHint;   axis: "left";   iconGlyph: "󰂚" }
-    EdgeArcHint { id: rightHint;  axis: "right";  iconGlyph: "{N}" }
+    EdgeArcHint { id: rightHint;  axis: "right";  iconGlyph: AppState.aiEnabled ? AppState.aiBadge : "󰅌" }
 
     // =========================================================================
     // ЖИВОЕ ЯДРО: НЕПРЕРЫВНОЕ МЯГКОЕ ПРИТЯЖЕНИЕ К КУРСОРУ (СИЛЬНЕЕ У КРАЁВ)
@@ -1782,7 +1782,7 @@ PanelWindow {
             width: curSz
             height: curSz
             radius: curSz * 0.5
-            color: AppState.glassTint(stageWin.osdExpand > 0.1 ? 0.92 : (0.86 + driftCore.attractAmt * 0.07))
+            color: Qt.rgba(0.032, 0.038, 0.068, stageWin.osdExpand > 0.1 ? 0.94 : (0.88 + driftCore.attractAmt * 0.07))
             border.width: stageWin.osdExpand > 0.2 ? 1.5 : (driftCore.coreHovered ? 2.2 : (1.7 + driftCore.attractAmt * 0.5))
             border.color: stageWin.osdExpand > 0.2
                 ? Qt.rgba(stageWin.osdColor.r, stageWin.osdColor.g, stageWin.osdColor.b, 0.45)

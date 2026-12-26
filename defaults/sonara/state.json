@@ -9,5 +9,6 @@
   "powerAdaptiveHz": true,
   "powerVrr": true,
   "powerEcoEffects": true,
-  "powerEcoPauseMedia": true
+  "powerEcoPauseMedia": true,
+  "aiEnabled": true
 }

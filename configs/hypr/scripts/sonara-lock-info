@@ -1,0 +1,450 @@
+#!/usr/bin/env bash
+# Sonara Hyprlock Telemetry, i18n & Dynamic Pango Sizing Helper
+
+set -u
+
+CMD="${1:-}"
+ARG="${2:-}"
+
+SONARA_LANG_FILE="$HOME/.config/sonara/lang"
+LOCALE_DIR="$HOME/.local/share/sonara/locales"
+[ -d "$LOCALE_DIR" ] || LOCALE_DIR="$HOME/.config/quickshell/locales"
+I18N_OUT="$HOME/.cache/sonara/hyprlock-i18n.conf"
+HYPRLOCK_DIR="$HOME/.config/hypr/hyprlock"
+
+read_lang() {
+    local lang=""
+    if [ -n "${SONARA_LANG:-}" ]; then
+        lang="$SONARA_LANG"
+    elif [ -f "$SONARA_LANG_FILE" ]; then
+        lang="$(tr -d ' \t\r\n' < "$SONARA_LANG_FILE" 2>/dev/null || true)"
+    fi
+    printf '%s' "${lang:-en}"
+}
+
+cmd_date() {
+    local lang
+    lang="$(read_lang)"
+    python3 - "$lang" "$ARG" <<'PY'
+import datetime, sys
+
+lang = sys.argv[1] if len(sys.argv) > 1 else "en"
+mode = sys.argv[2] if len(sys.argv) > 2 else ""
+now = datetime.datetime.now()
+
+DAYS = {
+    "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    "ru": ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"],
+    "uk": ["Понеділок", "Вівторок", "Середа", "Четвер", "Пʼятниця", "Субота", "Неділя"],
+    "tr": ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"],
+    "zh_TW": ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"],
+    "ja": ["月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"],
+    "ko": ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"],
+}
+DAYS_SHORT = {
+    "en": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    "ru": ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
+    "uk": ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"],
+    "tr": ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"],
+    "zh_TW": ["週一", "週二", "週三", "週四", "週五", "週六", "週日"],
+    "ja": ["月", "火", "水", "木", "金", "土", "日"],
+    "ko": ["월", "화", "수", "목", "금", "토", "일"],
+}
+MONTHS = {
+    "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    "ru": ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
+    "uk": ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"],
+    "tr": ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"],
+}
+MONTHS_SHORT = {
+    "en": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    "ru": ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
+    "uk": ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"],
+    "tr": ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"],
+}
+
+if mode == "compact":
+    ds = DAYS_SHORT.get(lang, DAYS_SHORT["en"])[now.weekday()]
+    if lang == "zh_TW":
+        out = f"󰃭 {now.year}/{now.month:02d}/{now.day:02d} {ds}"
+    elif lang == "ja":
+        out = f"󰃭 {now.year}/{now.month:02d}/{now.day:02d} ({ds})"
+    elif lang == "ko":
+        out = f"󰃭 {now.year}.{now.month:02d}.{now.day:02d} ({ds})"
+    else:
+        ms = MONTHS_SHORT.get(lang, MONTHS_SHORT["en"])[now.month - 1]
+        out = f"󰃭 {ds}, {now.day:02d} {ms} {now.year}"
+    print(out)
+else:
+    d = DAYS.get(lang, DAYS["en"])[now.weekday()]
+    if lang in ("zh_TW", "ja"):
+        out = f"{now.year}年{now.month:02d}月{now.day:02d}日 {d}"
+    elif lang == "ko":
+        out = f"{now.year}년 {now.month:02d}월 {now.day:02d}일 {d}"
+    else:
+        m = MONTHS.get(lang, MONTHS["en"])[now.month - 1]
+        out = f"{d}, {now.day:02d} {m} {now.year}"
+    print(out.upper() if mode == "upper" else out)
+PY
+}
+
+cmd_layout() {
+    local profile="${ARG:-quad-frame}"
+    local icon="󰗊"
+    if [ "$profile" = "cyber-hud" ]; then
+        icon=$'\uf0ac'
+    fi
+
+    local km=""
+    if command -v hyprctl >/dev/null 2>&1; then
+        km="$(hyprctl devices 2>/dev/null | awk '
+            /active keymap:/ {
+                sub(/.*active keymap:[ \t]*/, "", $0)
+                if ($0 != "" && $0 != "error") last = $0
+            }
+            END { print last }
+        ')"
+    fi
+
+    local code="EN"
+    case "$km" in
+        *Ukrainian*|*Ukraine*) code="UA" ;;
+        *Russian*|*Russia*) code="RU" ;;
+        *Chinese*|*Taiwan*|*Bopomofo*) code="ZH" ;;
+        *Japanese*|*Japan*) code="JA" ;;
+        *Korean*|*Korea*) code="KO" ;;
+        *Turkish*|*Turkey*) code="TR" ;;
+        *German*) code="DE" ;;
+        *French*) code="FR" ;;
+        *Polish*) code="PL" ;;
+        *Spanish*) code="ES" ;;
+        *Italian*) code="IT" ;;
+        *English*|*US*|*UK*|"") code="EN" ;;
+        *)
+            code="$(printf '%s' "$km" | tr -cd '[:alpha:]' | cut -c1-2 | tr '[:lower:]' '[:upper:]')"
+            [ -n "$code" ] || code="EN"
+            ;;
+    esac
+    printf '%s %s\n' "$icon" "$code"
+}
+
+read_battery_raw() {
+    local bat_dir=""
+    for d in /sys/class/power_supply/BAT*; do
+        if [ -r "$d/capacity" ]; then
+            bat_dir="$d"
+            break
+        fi
+    done
+    [ -n "$bat_dir" ] || return 1
+    local cap st
+    cap="$(cat "$bat_dir/capacity" 2>/dev/null || true)"
+    st="$(cat "$bat_dir/status" 2>/dev/null || true)"
+    [ -n "$cap" ] || return 1
+    printf '%s|%s' "$cap" "$st"
+    return 0
+}
+
+format_battery() {
+    local profile="$1"
+    local raw cap st icon
+    raw="$(read_battery_raw)" || return 1
+    cap="${raw%%|*}"
+    st="${raw#*|}"
+
+    if [ "$profile" = "cyber-hud" ]; then
+        if [ "$st" = "Charging" ]; then
+            icon=$'\uf0e7'
+        elif [ "$cap" -ge 85 ]; then
+            icon=$'\uf240'
+        elif [ "$cap" -ge 60 ]; then
+            icon=$'\uf241'
+        elif [ "$cap" -ge 35 ]; then
+            icon=$'\uf242'
+        elif [ "$cap" -ge 15 ]; then
+            icon=$'\uf243'
+        else
+            icon=$'\uf244'
+        fi
+    else
+        if [ "$st" = "Charging" ]; then
+            icon="󰂄"
+        elif [ "$cap" -ge 85 ]; then
+            icon="󰁹"
+        elif [ "$cap" -ge 60 ]; then
+            icon="󰂀"
+        elif [ "$cap" -ge 35 ]; then
+            icon="󰁾"
+        elif [ "$cap" -ge 15 ]; then
+            icon="󰁼"
+        else
+            icon="󰁺"
+        fi
+    fi
+    printf '%s %s%%' "$icon" "$cap"
+}
+
+cmd_battery() {
+    local profile="${ARG:-quad-frame}"
+    local out
+    if out="$(format_battery "$profile")"; then
+        printf '%s\n' "$out"
+    else
+        printf '\n'
+    fi
+}
+
+cmd_power() {
+    local profile="${ARG:-quad-frame}"
+    local out
+    if out="$(format_battery "$profile")"; then
+        printf '%s\n' "$out"
+    else
+        if [ "$profile" = "cyber-hud" ]; then
+            printf '%s AC\n' $'\uf1e6'
+        else
+            printf '󰌾 AC\n'
+        fi
+    fi
+}
+
+cmd_userhost() {
+    local profile="${ARG:-quad-frame}"
+    local u h
+    u="${USER:-$(whoami 2>/dev/null || echo user)}"
+    h="$(hostname -s 2>/dev/null || cat /etc/hostname 2>/dev/null || echo linux)"
+    if [ "$profile" = "cyber-hud" ]; then
+        printf '%s %s@%s\n' $'\uf007' "${u^^}" "${h^^}"
+    else
+        printf '󰀄 %s@%s\n' "$u" "$h"
+    fi
+}
+
+cmd_status() {
+    local profile="${ARG:-chroma-stack}"
+    local lay bat
+    lay="$(cmd_layout "$profile")"
+    if bat="$(format_battery "$profile")"; then
+        printf '%s  ·  %s\n' "$lay" "$bat"
+    else
+        printf '%s\n' "$lay"
+    fi
+}
+
+cmd_cyber_footer() {
+    local u h bat
+    u="${USER:-$(whoami 2>/dev/null || echo user)}"
+    h="$(hostname -s 2>/dev/null || cat /etc/hostname 2>/dev/null || echo linux)"
+    if bat="$(format_battery "cyber-hud")"; then
+        printf '[ %s@%s ]   [ %s ]\n' "${u^^}" "${h^^}" "$bat"
+    else
+        printf '[ %s@%s ]   [ %s AC ]\n' "${u^^}" "${h^^}" $'\uf1e6'
+    fi
+}
+
+cmd_sync_i18n() {
+    local lang date_compact power_txt userhost_txt layout_txt status_txt
+    lang="$(read_lang)"
+    date_compact="$(ARG=compact cmd_date)"
+    power_txt="$(ARG=quad-frame cmd_power)"
+    userhost_txt="$(ARG=quad-frame cmd_userhost)"
+    layout_txt="$(ARG=quad-frame cmd_layout)"
+    status_txt="$(ARG=chroma-stack cmd_status)"
+    mkdir -p "$(dirname "$I18N_OUT")"
+    python3 - "$lang" "$LOCALE_DIR" "$I18N_OUT" "$date_compact" "$power_txt" "$userhost_txt" "$layout_txt" "$status_txt" <<'PY'
+import ctypes, ctypes.util, json, os, re, sys, unicodedata
+from pathlib import Path
+
+lang, loc_dir, out_file = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+date_compact, power_txt, userhost_txt, layout_txt, status_txt = sys.argv[4:9]
+
+# Страхуем ширину под 3-значный процент заряда (100%)
+power_ref = re.sub(r"\d+%", "100%", power_txt)
+status_ref = re.sub(r"\d+%", "100%", status_txt)
+
+defaults = {
+    "en": ("Password...", "Wrong password", "SYSTEM LOCKED"),
+    "uk": ("Пароль...", "Невірний пароль", "СИСТЕМУ ЗАБЛОКОВАНО"),
+    "ru": ("Пароль...", "Неверный пароль", "СИСТЕМА ЗАБЛОКИРОВАНА"),
+    "zh_TW": ("輸入密碼...", "密碼錯誤", "系統已鎖定"),
+    "ja": ("パスワード...", "パスワードが違います", "ロック中"),
+    "ko": ("비밀번호...", "비밀번호가 틀렸습니다", "시스템 잠금"),
+    "tr": ("Parola...", "Yanlış parola", "SİSTEM KİLİTLİ"),
+}
+ph, fl, lk = defaults.get(lang, defaults["en"])
+
+fp = loc_dir / f"{lang}.json"
+if fp.is_file():
+    try:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            ph = str(data.get("lock_placeholder") or ph)
+            fl = str(data.get("lock_fail") or fl)
+            lk = str(data.get("lock_locked") or lk)
+    except Exception:
+        pass
+
+
+class PangoMeasurer:
+    def __init__(self):
+        self.ok = False
+        try:
+            c_lib = ctypes.util.find_library("cairo")
+            p_lib = ctypes.util.find_library("pango-1.0")
+            pc_lib = ctypes.util.find_library("pangocairo-1.0")
+            g_lib = ctypes.util.find_library("gobject-2.0")
+            if not (c_lib and p_lib and pc_lib and g_lib):
+                return
+            self.cairo = ctypes.CDLL(c_lib)
+            self.pango = ctypes.CDLL(p_lib)
+            self.pc = ctypes.CDLL(pc_lib)
+            self.gobj = ctypes.CDLL(g_lib)
+
+            self.cairo.cairo_image_surface_create.restype = ctypes.c_void_p
+            self.cairo.cairo_image_surface_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            self.cairo.cairo_create.restype = ctypes.c_void_p
+            self.cairo.cairo_create.argtypes = [ctypes.c_void_p]
+            self.cairo.cairo_destroy.argtypes = [ctypes.c_void_p]
+            self.cairo.cairo_surface_destroy.argtypes = [ctypes.c_void_p]
+
+            self.pc.pango_cairo_create_layout.restype = ctypes.c_void_p
+            self.pc.pango_cairo_create_layout.argtypes = [ctypes.c_void_p]
+
+            self.pango.pango_font_description_from_string.restype = ctypes.c_void_p
+            self.pango.pango_font_description_from_string.argtypes = [ctypes.c_char_p]
+            self.pango.pango_font_description_set_size.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            self.pango.pango_font_description_free.argtypes = [ctypes.c_void_p]
+            self.pango.pango_layout_set_font_description.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            self.pango.pango_layout_set_text.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+            self.pango.pango_layout_get_pixel_size.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            self.gobj.g_object_unref.argtypes = [ctypes.c_void_p]
+
+            self.surf = self.cairo.cairo_image_surface_create(0, 1, 1)
+            self.cr = self.cairo.cairo_create(self.surf)
+            self.ok = bool(self.surf and self.cr)
+        except Exception:
+            self.ok = False
+
+    def width(self, text: str, font_size: int = 12) -> int:
+        if self.ok:
+            try:
+                layout = self.pc.pango_cairo_create_layout(self.cr)
+                desc = self.pango.pango_font_description_from_string(b"JetBrainsMono Nerd Font Bold")
+                self.pango.pango_font_description_set_size(desc, int(font_size * 1024))
+                self.pango.pango_layout_set_font_description(layout, desc)
+                raw = text.encode("utf-8")
+                self.pango.pango_layout_set_text(layout, raw, len(raw))
+                w = ctypes.c_int(0)
+                h = ctypes.c_int(0)
+                self.pango.pango_layout_get_pixel_size(layout, ctypes.byref(w), ctypes.byref(h))
+                self.pango.pango_font_description_free(desc)
+                self.gobj.g_object_unref(layout)
+                if w.value > 0:
+                    return w.value
+            except Exception:
+                pass
+        scale = font_size / 12.0
+        px = 0.0
+        for ch in text:
+            cp = ord(ch)
+            if 0xE000 <= cp <= 0xF8FF or 0xF0000 <= cp <= 0xFFFFD:
+                px += 14.0 * scale
+            elif unicodedata.east_asian_width(ch) in ("W", "F"):
+                px += 17.5 * scale
+            elif ch == " ":
+                px += 8.0 * scale
+            else:
+                px += 9.8 * scale
+        return int(round(px))
+
+    def close(self):
+        if self.ok:
+            try:
+                self.cairo.cairo_destroy(self.cr)
+                self.cairo.cairo_surface_destroy(self.surf)
+            except Exception:
+                pass
+
+
+meas = PangoMeasurer()
+try:
+    quad_tl_w = max(120, meas.width(date_compact, 12) + 28)
+    quad_tr_w = max(66, meas.width(power_ref, 12) + 28)
+    quad_bl_w = max(96, meas.width(userhost_txt, 12) + 28)
+    quad_br_w = max(62, meas.width(layout_txt, 12) + 28)
+
+    chroma_bl_w = max(120, meas.width(userhost_txt, 12) + 36)
+    chroma_tr_w = max(96, meas.width(status_ref, 12) + 36)
+
+    flux_bot_w = max(96, meas.width(status_ref, 11) + 34)
+finally:
+    meas.close()
+
+
+def clean(v: str) -> str:
+    return v.replace("\r", " ").replace("\n", " ").strip()
+
+
+content = (
+    f"# Auto-generated by sonara-lock-info (lang: {lang})\n"
+    f"$lock_placeholder = {clean(ph)}\n"
+    f"$lock_fail = {clean(fl)}\n"
+    f"$lock_locked = {clean(lk)}\n"
+    f"\n# Dynamic Pango-measured sizes\n"
+    f"$quad_tl_size = {quad_tl_w}, 36\n"
+    f"$quad_tr_size = {quad_tr_w}, 36\n"
+    f"$quad_bl_size = {quad_bl_w}, 36\n"
+    f"$quad_br_size = {quad_br_w}, 36\n"
+    f"$chroma_bl_size = {chroma_bl_w}, 38\n"
+    f"$chroma_tr_size = {chroma_tr_w}, 38\n"
+    f"$flux_bot_size = {flux_bot_w}, 34\n"
+)
+tmp = out_file.with_suffix(".tmp")
+tmp.write_text(content, encoding="utf-8")
+os.replace(tmp, out_file)
+PY
+}
+
+cmd_switch() {
+    local profile="$ARG"
+    case "$profile" in
+        chroma-stack|quad-frame|flux-dial|cyber-hud) ;;
+        *)
+            echo "Usage: sonara-lock-info switch <chroma-stack|quad-frame|flux-dial|cyber-hud>" >&2
+            return 1
+            ;;
+    esac
+    if [ ! -f "$HYPRLOCK_DIR/$profile.conf" ]; then
+        echo "Error: $HYPRLOCK_DIR/$profile.conf not found" >&2
+        return 1
+    fi
+    ln -sfn "$HYPRLOCK_DIR/$profile.conf" "$HYPRLOCK_DIR/active.conf"
+    cmd_sync_i18n
+}
+
+cmd_lock() {
+    shift || true
+    cmd_sync_i18n >/dev/null 2>&1 || true
+    exec hyprlock "$@"
+}
+
+case "$CMD" in
+    date) cmd_date ;;
+    layout) cmd_layout ;;
+    battery) cmd_battery ;;
+    power) cmd_power ;;
+    userhost) cmd_userhost ;;
+    status) cmd_status ;;
+    cyber-footer) cmd_cyber_footer ;;
+    sync-i18n) cmd_sync_i18n ;;
+    switch) cmd_switch ;;
+    lock) cmd_lock "$@" ;;
+    *)
+        echo "Usage: sonara-lock-info {date|layout|battery|power|userhost|status|cyber-footer|sync-i18n|switch <profile>|lock}" >&2
+        exit 1
+        ;;
+esac

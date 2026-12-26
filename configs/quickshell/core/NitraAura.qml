@@ -113,7 +113,7 @@ Scope {
         return 12
     }
 
-    readonly property bool auraVisible: !AppState.inFullscreen
+    readonly property bool auraVisible: AppState.aiEnabled && !AppState.inFullscreen
         && (isActiveState || pulseStrength > 0.01)
 
     function shortModel(m) {
@@ -238,7 +238,7 @@ Scope {
             triggerPulse("silent", AppState.accent, 950)
         } else if (evName === "error") {
             triggerPulse("error", "#ff4d6d", 750)
-            showPill("󰀦", "Nitra", shortDetail(evDetail, 34), "#ff4d6d", false, 3000, false)
+            showPill("󰀦", AppState.aiName, shortDetail(evDetail, 34), "#ff4d6d", false, 3000, false)
         } else if (evName === "pause") {
             triggerPulse("pause", "#ffcc66", 600)
             showPill("󰏤", AppState.tr("nitra_paused", "Облако на паузе"), "", "#ffcc66", false, 2600, false)
@@ -355,7 +355,7 @@ Scope {
         id: lookDelayTimer
         interval: 120
         onTriggered: {
-            if (!AppState.inFullscreen && !root.isEco) {
+            if (AppState.aiEnabled && !AppState.inFullscreen && !root.isEco) {
                 root.lookFlashActive = true
                 lookHoldTimer.restart()
             }
@@ -545,7 +545,7 @@ Scope {
     // =========================================================================
     PanelWindow {
         id: pillWin
-        visible: root.pillMapped && !AppState.inFullscreen
+        visible: AppState.aiEnabled && root.pillMapped && !AppState.inFullscreen
         anchors.top: true
         margins.top: {
             if (root.isCyber) {
