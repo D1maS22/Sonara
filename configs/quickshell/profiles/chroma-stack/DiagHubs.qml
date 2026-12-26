@@ -1345,7 +1345,7 @@ Scope {
             }
         }
 
-        // СЛОЙ 2: СТОЛЫ (в сетке — координаты 0 0 / -1 -1, в ленте — 1..9) + МЕДИА + CPU / RAM
+        // СЛОЙ 2: СТОЛЫ (в сетке — координаты 0 0 / -1 -1, в ленте — 1..9) + CPU / RAM
         sheet2Content: ColumnLayout {
             anchors.fill: parent; spacing: 10
 
@@ -1619,24 +1619,7 @@ Scope {
                 spacing: 8
 
                 Rectangle {
-                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
-                    radius: 14; color: MaterialTheme.tonalContainerCool
-
-                    ColumnLayout {
-                        anchors.fill: parent; anchors.margins: 9; spacing: 6
-                        Text { text: "󰎈  " + AppState.tr("sys_media", "Media"); color: MaterialTheme.accentC; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
-                        RowLayout {
-                            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 5
-                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; text: "󰒮"; onClicked: AppState.sh("playerctl previous") }
-                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; active: true; text: "󰐎"; onClicked: AppState.sh("playerctl play-pause") }
-                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; text: "󰒭"; onClicked: AppState.sh("playerctl next") }
-                            M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; px: 13; altTone: true; text: "󰕾"; onClicked: AppState.sh("setsid -f pavucontrol >/dev/null 2>&1") }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3
                     radius: 18; color: MaterialTheme.tonalContainerAlt
 
                     ColumnLayout {
@@ -1647,6 +1630,22 @@ Scope {
                             M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; text: "EN"; active: AppState.langText.indexOf("EN") >= 0; onClicked: AppState.sh("hyprctl switchxkblayout all 0") }
                             M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; text: "UA"; active: AppState.langText.indexOf("UA") >= 0; onClicked: AppState.sh("hyprctl switchxkblayout all 1") }
                             M3Btn { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; text: "RU"; active: AppState.langText.indexOf("RU") >= 0; onClicked: AppState.sh("hyprctl switchxkblayout all 2") }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2
+                    radius: 18; color: MaterialTheme.tonalContainerCool
+
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 9; spacing: 6
+                        Text { text: "󰕾  " + AppState.tr("sys_mixer", "Mixer"); color: MaterialTheme.accentC; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true }
+                        M3Btn {
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            px: 11; altTone: true
+                            text: "󰒓  " + AppState.tr("sys_mixer", "Mixer")
+                            onClicked: AppState.sh("setsid -f pavucontrol >/dev/null 2>&1")
                         }
                     }
                 }
