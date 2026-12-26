@@ -4,7 +4,9 @@
 
 Sonara is a modular desktop shell for **Hyprland** built with **Quickshell (Qt6/QML)** and a native **C++20 bridge daemon (`sonara-bridged`)**. Instead of locking you into one visual layout, Sonara lets you switch on the fly between four radically different interfaces while keeping the same settings, dynamic Material palette, interactive wallpapers, and workspace grid.
 
-<!-- Drop your 45-60s 60 FPS showcase video directly in the GitHub editor here -->
+
+https://github.com/user-attachments/assets/83dd56f6-9e7f-47b2-a7ac-bd0140534a11
+
 
 ---
 
