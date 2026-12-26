@@ -177,6 +177,18 @@ EOF
 fi
 
 echo "[5/6] Initializing locales & user defaults (non-destructive)..."
+
+# sonara-default-wallpapers
+if [ -z "$(find "$HOME/Pictures/Wallpapers" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -print -quit 2>/dev/null)" ]; then
+    for hdir in /usr/share/hypr /usr/share/hyprland; do
+        [ -d "$hdir" ] || continue
+        for hw in "$hdir"/wall[0-9]*.png "$hdir"/wall[0-9]*.jpg "$hdir"/wall[0-9]*.webp; do
+            [ -f "$hw" ] || continue
+            cp -n "$hw" "$HOME/Pictures/Wallpapers/" 2>/dev/null || true
+        done
+    done
+fi
+
 place_item "$REPO_DIR/defaults/locales" "$SONARA_DATA/locales"
 
 [ -f "$SONARA_CACHE/colors.scss" ] || cp "$REPO_DIR/defaults/colors.scss" "$SONARA_CACHE/colors.scss"
