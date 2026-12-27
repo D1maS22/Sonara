@@ -31,9 +31,10 @@ PanelWindow {
     property real targetCamX: 0
     property real targetCamY: 0
     property real layerAlpha: 0
-    property int animDuration: 610
+    property int animDuration: 460
 
     property int _origFromId: 1
+    property int _lastToId: 0
     property int _curDx: 0
     property int _curDy: 0
     property double _animStartMs: 0
@@ -297,8 +298,8 @@ PanelWindow {
         const now = Date.now()
 
         const canFoldDiagonal = AppState.wsMode === "grid"
-            && active
-            && (now - _animStartMs) < 280
+            && (now - _animStartMs) < 300
+            && (_lastToId === fromId)
             && ((_curDx !== 0 && _curDy === 0 && dx === 0 && dy !== 0)
                 || (_curDy !== 0 && _curDx === 0 && dy === 0 && dx !== 0))
 
@@ -310,9 +311,18 @@ PanelWindow {
             useFrom = _origFromId
             useDx = _curDx + dx
             useDy = _curDy + dy
+            const wasActive = active
             flightAnim.stop()
-            startCamX = camX
-            startCamY = camY
+            if (wasActive) {
+                startCamX = camX
+                startCamY = camY
+            } else {
+                startCamX = 0
+                startCamY = 0
+                camX = 0
+                camY = 0
+                transitionSeed = Math.floor(Math.random() * 2147483000) + 1
+            }
         } else {
             flightAnim.stop()
             startCamX = 0
@@ -326,6 +336,7 @@ PanelWindow {
 
         _curDx = useDx
         _curDy = useDy
+        _lastToId = toId
 
         const built = (AppState.wsMode === "grid")
             ? buildGridCells(useFrom, toId, useDx, useDy)
@@ -346,7 +357,7 @@ PanelWindow {
         targetCamY = spanY * H
 
         const isDiag = (spanX !== 0 && spanY !== 0)
-        animDuration = isDiag ? 650 : (Math.abs(spanX) > 1 ? 650 : 610)
+        animDuration = isDiag ? 490 : (Math.abs(spanX) > 1 ? 490 : 460)
 
         AppState.wsTransitioning = true
         layerAlpha = 1.0
@@ -371,7 +382,7 @@ PanelWindow {
             from: transWin.startCamX
             to: transWin.targetCamX
             duration: transWin.animDuration
-            easing.type: Easing.InOutCubic
+            easing.type: Easing.InOutQuad
         }
         NumberAnimation {
             target: transWin
@@ -379,24 +390,24 @@ PanelWindow {
             from: transWin.startCamY
             to: transWin.targetCamY
             duration: transWin.animDuration
-            easing.type: Easing.InOutCubic
+            easing.type: Easing.InOutQuad
         }
 
         // 2. Обратная склейка углов GlassFrame синхронно с проявлением нового окна
         SequentialAnimation {
-            PauseAnimation { duration: Math.max(200, transWin.animDuration - 40) }
+            PauseAnimation { duration: Math.max(200, transWin.animDuration + 30) }
             ScriptAction { script: AppState.wsTransitioning = false }
         }
 
         // 3. Мягкое исчезновение слоя карточек после того как реальное окно уже проявилось
         SequentialAnimation {
-            PauseAnimation { duration: transWin.animDuration + 180 }
+            PauseAnimation { duration: transWin.animDuration + 270 }
             NumberAnimation {
                 target: transWin
                 property: "layerAlpha"
                 from: 1.0
                 to: 0.0
-                duration: 90
+                duration: 110
                 easing.type: Easing.OutQuad
             }
         }
@@ -411,6 +422,7 @@ PanelWindow {
             transWin.startCamY = 0
             transWin._curDx = 0
             transWin._curDy = 0
+            transWin._lastToId = 0
         }
     }
 
@@ -453,7 +465,7 @@ PanelWindow {
                             y: modelData.y || 0
                             width: Math.max(12, modelData.w || 0)
                             height: Math.max(12, modelData.h || 0)
-                            radius: transWin.isMaterial ? 18 : (transWin.isFlux ? 14 : 12)
+                            radius: transWin.isMaterial ? 18 : (transWin.isFlux ? 26 : 12)
                             clip: true
 
                             readonly property var cyberDecor: transWin.isCyber
@@ -474,13 +486,13 @@ PanelWindow {
                                     )
                                 }
                                 if (transWin.isFlux) {
-                                    return AppState.glassTint(cellItem.isTransit ? 0.16 : 0.24)
+                                    return cellItem.isTransit ? "#9e080a12" : "#eb080a12"
                                 }
                                 const baseA = Math.max(0.18, AppState.glassAlpha + 0.02)
                                 return AppState.glassTint(cellItem.isTransit ? (baseA * 0.70) : baseA)
                             }
 
-                            border.width: transWin.isCyber ? (isFocused ? 2.0 : 1.4) : (transWin.isMaterial ? 0 : 1.2)
+                            border.width: (transWin.isCyber || transWin.isFlux) ? (isFocused ? 2.0 : 1.4) : (transWin.isMaterial ? 0 : 1.2)
                             border.color: {
                                 if (transWin.isCyber) {
                                     return (!cellItem.isTransit && isFocused) ? AppState.accent : AppState.accentDim
@@ -491,7 +503,9 @@ PanelWindow {
                                         : Qt.rgba(AppState.themeBg.r * 0.7 + 0.3, AppState.themeBg.g * 0.7 + 0.3, AppState.themeBg.b * 0.7 + 0.3, 1.0)
                                 }
                                 if (transWin.isFlux) {
-                                    return isFocused ? Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.44) : "#34ffffff"
+                                    return (!cellItem.isTransit && isFocused)
+                                        ? Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.88)
+                                        : Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.46)
                                 }
                                 return isFocused ? "#68ffffff" : "#44ffffff"
                             }
@@ -562,9 +576,128 @@ PanelWindow {
                                 }
                             }
 
-                            // Оптический блик жидкого стекла (quad-frame / flux-dial)
+                            // Обсидианово-орбитальное оформление карточки перелёта (flux-dial)
+                            Item {
+                                id: fluxOrbitalDecor
+                                visible: transWin.isFlux
+                                anchors.fill: parent
+                                readonly property real minDim: Math.min(width, height)
+                                readonly property real rOuter: Math.max(44, minDim * 0.62)
+                                readonly property real rMid: Math.max(28, minDim * 0.38)
+                                readonly property real rCore: Math.max(12, Math.min(22, minDim * 0.08))
+                                readonly property real angA: ((proxyCard.cardSeed % 360) * Math.PI) / 180.0
+                                readonly property real angB: (((proxyCard.cardSeed * 7 + 135) % 360) * Math.PI) / 180.0
+                                readonly property real gain: cellItem.isTransit ? 0.55 : (proxyCard.isFocused ? 1.0 : 0.72)
+
+                                // Мягкий вертикальный акцентный рефлекс обсидианового ядра
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: proxyCard.radius
+                                    gradient: Gradient {
+                                        orientation: Gradient.Vertical
+                                        GradientStop { position: 0.0;  color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.14 * fluxOrbitalDecor.gain) }
+                                        GradientStop { position: 0.28; color: "#00000000" }
+                                        GradientStop { position: 0.72; color: "#00000000" }
+                                        GradientStop { position: 1.0;  color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.11 * fluxOrbitalDecor.gain) }
+                                    }
+                                }
+
+                                // Внутренняя орбитальная рамка по периметру
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    radius: Math.max(4, proxyCard.radius - 6)
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.24 * fluxOrbitalDecor.gain)
+                                }
+
+                                // Горизонтальный орбитальный луч через центр (в стиле KeyHud / AxisHubs)
+                                Rectangle {
+                                    visible: parent.width > 120
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.leftMargin: 20
+                                    anchors.rightMargin: 20
+                                    height: 1.2
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0;  color: "transparent" }
+                                        GradientStop { position: 0.28; color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.28 * fluxOrbitalDecor.gain) }
+                                        GradientStop { position: 0.50; color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.55 * fluxOrbitalDecor.gain) }
+                                        GradientStop { position: 0.72; color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.28 * fluxOrbitalDecor.gain) }
+                                        GradientStop { position: 1.0;  color: "transparent" }
+                                    }
+                                }
+
+                                // Внешняя концентрическая орбита
+                                Rectangle {
+                                    visible: fluxOrbitalDecor.minDim > 90
+                                    anchors.centerIn: parent
+                                    width: fluxOrbitalDecor.rOuter
+                                    height: fluxOrbitalDecor.rOuter
+                                    radius: width * 0.5
+                                    color: "transparent"
+                                    border.width: 1.2
+                                    border.color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.22 * fluxOrbitalDecor.gain)
+                                }
+
+                                // Средняя орбита с мягким ореолом
+                                Rectangle {
+                                    visible: fluxOrbitalDecor.minDim > 70
+                                    anchors.centerIn: parent
+                                    width: fluxOrbitalDecor.rMid
+                                    height: fluxOrbitalDecor.rMid
+                                    radius: width * 0.5
+                                    color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.04 * fluxOrbitalDecor.gain)
+                                    border.width: 1.5
+                                    border.color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.42 * fluxOrbitalDecor.gain)
+                                }
+
+                                // Центральный обсидиановый узел-ядро
+                                Rectangle {
+                                    visible: fluxOrbitalDecor.minDim > 56
+                                    anchors.centerIn: parent
+                                    width: fluxOrbitalDecor.rCore * 2
+                                    height: fluxOrbitalDecor.rCore * 2
+                                    radius: width * 0.5
+                                    color: "#f2080a12"
+                                    border.width: 1.8
+                                    border.color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.78 * fluxOrbitalDecor.gain)
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: Math.max(4, parent.width * 0.34)
+                                        height: width
+                                        radius: width * 0.5
+                                        color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.92 * fluxOrbitalDecor.gain)
+                                    }
+                                }
+
+                                // Спутник 1 на внешней орбите
+                                Rectangle {
+                                    visible: fluxOrbitalDecor.minDim > 90
+                                    width: 8; height: 8; radius: 4
+                                    x: parent.width * 0.5 + Math.cos(fluxOrbitalDecor.angA) * (fluxOrbitalDecor.rOuter * 0.5) - 4
+                                    y: parent.height * 0.5 + Math.sin(fluxOrbitalDecor.angA) * (fluxOrbitalDecor.rOuter * 0.5) - 4
+                                    color: Qt.rgba(AppState.accent.r, AppState.accent.g, AppState.accent.b, 0.92 * fluxOrbitalDecor.gain)
+                                }
+
+                                // Спутник 2 на средней орбите
+                                Rectangle {
+                                    visible: fluxOrbitalDecor.minDim > 70
+                                    width: 6; height: 6; radius: 3
+                                    x: parent.width * 0.5 + Math.cos(fluxOrbitalDecor.angB) * (fluxOrbitalDecor.rMid * 0.5) - 3
+                                    y: parent.height * 0.5 + Math.sin(fluxOrbitalDecor.angB) * (fluxOrbitalDecor.rMid * 0.5) - 3
+                                    color: "#ffffff"
+                                    opacity: 0.80 * fluxOrbitalDecor.gain
+                                }
+                            }
+
+                            // Оптический блик жидкого стекла (quad-frame)
                             Rectangle {
-                                visible: transWin.isQuad || transWin.isFlux
+                                visible: transWin.isQuad
                                 anchors.fill: parent
                                 radius: parent.radius
                                 gradient: Gradient {

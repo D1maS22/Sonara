@@ -218,6 +218,7 @@ for f in persona.json instructions.md system_protocol.txt live_protocol.txt prov
     [ -f "$NITRA_DATA/$f" ] || cp "$REPO_DIR/defaults/nitra/$f" "$NITRA_DATA/$f"
 done
 [ -f "$NITRA_DATA/.env" ] || { cp "$REPO_DIR/defaults/nitra/.env.example" "$NITRA_DATA/.env"; chmod 600 "$NITRA_DATA/.env"; }
+chmod +x "$HYPR_SCRIPTS"/*.sh "$HYPR_SCRIPTS"/sonaractl "$HYPR_SCRIPTS"/sonara-lock-info 2>/dev/null || true
 
 echo "[6/6] Ensuring ~/.local/bin is on PATH..."
 if command -v fish >/dev/null 2>&1; then

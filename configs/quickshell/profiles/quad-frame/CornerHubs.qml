@@ -2290,7 +2290,7 @@ Scope {
                     GlassBtn {
                         Layout.fillWidth: true
                         text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)")
-                        onClicked: AppState.sh(JSON.stringify(AppState.scriptsDir + "/nitra_voice.sh") + " ptt_start")
+                        onClicked: AppState.sh("if [ -f /tmp/nitra_voice.pid ]; then " + JSON.stringify(AppState.scriptsDir + "/nitra_voice.sh") + " ptt_stop; else " + JSON.stringify(AppState.scriptsDir + "/nitra_voice.sh") + " ptt_start; fi")
                     }
                 }
 

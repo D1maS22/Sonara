@@ -1788,7 +1788,7 @@ Scope {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; text: "🎙 " + AppState.tr("nitra_live_short", "Live chat"); onClicked: AppState.sh("if [ -f /tmp/nitra_live_active ]; then " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " stop_live; else " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " start_live; fi") }
-                    M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; altTone: true; text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)"); onClicked: AppState.sh(JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " ptt_start") }
+                    M3Btn { Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 32; altTone: true; text: "󰔊 " + AppState.tr("nitra_ptt_short", "Walkie (PTT)"); onClicked: AppState.sh("if [ -f /tmp/nitra_voice.pid ]; then " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " ptt_stop; else " + JSON.stringify(root.scriptsDir + "/nitra_voice.sh") + " ptt_start; fi") }
                 }
 
                 ListView {

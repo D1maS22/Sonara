@@ -1075,17 +1075,17 @@ Scope {
                     } else if (msg.type === "clock") {
                         root.timeStr = msg.time
                     } else if (msg.type === "hypr") {
-                        if (msg.focusedId) root.applyFocusedWorkspace(msg.focusedId, false)
-                        root.activeWin = msg.activeWin !== undefined ? msg.activeWin : root.activeWin
                         if (msg.winRects !== undefined) root.winRects = msg.winRects
                         if (msg.allWinRects !== undefined) root.allWinRects = msg.allWinRects
+                        if (msg.focusedId) root.applyFocusedWorkspace(msg.focusedId, false)
+                        root.activeWin = msg.activeWin !== undefined ? msg.activeWin : root.activeWin
                         root.langText = msg.lang || root.langText
                     } else if (msg.type === "polls") {
                         if (msg.time) root.timeStr = msg.time
-                        if (msg.focusedId) root.applyFocusedWorkspace(msg.focusedId, false)
-                        if (msg.activeWin !== undefined) root.activeWin = msg.activeWin
                         if (msg.winRects !== undefined) root.winRects = msg.winRects
                         if (msg.allWinRects !== undefined) root.allWinRects = msg.allWinRects
+                        if (msg.focusedId) root.applyFocusedWorkspace(msg.focusedId, false)
+                        if (msg.activeWin !== undefined) root.activeWin = msg.activeWin
                         if (msg.lang) root.langText = msg.lang
                         if (msg.kb) root.kbText = msg.kb
                         if (msg.wall) root.wallText = msg.wall

@@ -3425,6 +3425,8 @@ private:
         ws.async_write(asio::buffer(write_queue.front()),
                        [&](beast::error_code ec, std::size_t) {
                          if (ec) {
+                           if (in_live_dialog_.load() && session_alive.load())
+                             std::cerr << " Live WS write error: " << ec.message() << "\n";
                            session_alive.store(false);
                            live_ioc.stop();
                            return;
@@ -3438,8 +3440,14 @@ private:
         asio::post(live_ioc, [&, m = std::move(msg)]() mutable {
           if (!session_alive.load())
             return;
-          if (write_queue.size() > 25)
-            write_queue.pop_front();
+          while (write_queue.size() > 25) {
+            if (writing && write_queue.size() > 1)
+              write_queue.erase(write_queue.begin() + 1);
+            else if (!writing)
+              write_queue.pop_front();
+            else
+              break;
+          }
           write_queue.push_back(std::move(m));
           if (!writing)
             do_write_next();
@@ -3468,6 +3476,12 @@ private:
       do_read = [&]() {
         ws.async_read(read_buf, [&](beast::error_code ec, std::size_t) {
           if (ec) {
+            if (in_live_dialog_.load() && session_alive.load()) {
+              std::cerr << " Live WS read error: " << ec.message();
+              if (ws.reason().code != 0 || !ws.reason().reason.empty())
+                std::cerr << " (close " << ws.reason().code << ": " << ws.reason().reason << ")";
+              std::cerr << "\n";
+            }
             session_alive.store(false);
             live_ioc.stop();
             return;
@@ -3563,9 +3577,9 @@ private:
                     if (!img_b64.empty() && session_alive.load()) {
                       json img_msg = {
                           {"realtimeInput",
-                           {{"mediaChunks",
-                             json::array({{{"mimeType", "image/jpeg"},
-                                           {"data", img_b64}}})}}}};
+                           {{"video",
+                             {{"mimeType", "image/jpeg"},
+                              {"data", img_b64}}}}}};
                       enqueue_write(img_msg.dump());
                       result_str = "Screenshot sent.";
                     } else {
@@ -3690,9 +3704,9 @@ private:
           }
           std::vector<uint8_t> chunk(pcm_buf.begin(), pcm_buf.begin() + n);
           json msg = {{"realtimeInput",
-                       {{"mediaChunks",
-                         json::array({{{"mimeType", "audio/pcm;rate=16000"},
-                                       {"data", base64_encode(chunk)}}})}}}};
+                       {{"audio",
+                         {{"mimeType", "audio/pcm;rate=16000"},
+                          {"data", base64_encode(chunk)}}}}}};
           enqueue_write(msg.dump());
         }
       });

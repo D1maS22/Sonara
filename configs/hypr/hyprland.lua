@@ -267,7 +267,7 @@ hl.config({
 hl.curve("sleek", { type = "bezier", points = { { 0.16, 1.0 }, { 0.3, 1.0 } } })
 hl.curve("linear", { type = "bezier", points = { { 0.0, 0.0 }, { 1.0, 1.0 } } })
 hl.curve("wsOut", { type = "bezier", points = { { 0.20, 0.0 }, { 0.40, 1.0 } } })
-hl.curve("wsIn", { type = "bezier", points = { { 0.90, 0.0 }, { 0.95, 0.02 } } })
+hl.curve("wsIn", { type = "bezier", points = { { 0.95, 0.0 }, { 0.99, 0.0 } } })
 
 hl.animation({ leaf = "layersIn", enabled = true, speed = 1.5, bezier = "linear", style = "fade" })
 hl.animation({ leaf = "layersOut", enabled = true, speed = 5, bezier = "sleek", style = "fade" })
@@ -282,9 +282,9 @@ hl.animation({ leaf = "fadeShadow", enabled = true, speed = 3.5, bezier = "sleek
 hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 4, bezier = "sleek" })
 hl.animation({ leaf = "border", enabled = true, speed = 6, bezier = "linear" })
 hl.animation({ leaf = "borderangle", enabled = pwr_borderangle, speed = 100, bezier = "linear", style = "loop" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 8.2, bezier = "linear", style = "fade" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 7.6, bezier = "linear", style = "fade" })
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 1.8, bezier = "wsOut", style = "fade" })
-hl.animation({ leaf = "workspacesIn", enabled = true, speed = 8.2, bezier = "wsIn", style = "fade" })
+hl.animation({ leaf = "workspacesIn", enabled = true, speed = 7.6, bezier = "wsIn", style = "fade" })
 
 --------------------------------------------------------------------------------
 -- 6. ПРАВИЛА ОКОН (WINDOW RULES)
