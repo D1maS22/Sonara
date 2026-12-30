@@ -74,7 +74,7 @@ while read -r pid; do
     if [ -r "/proc/$pid/cmdline" ]; then
         cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
         case "$cmdline" in
-            *sonara-settings*) ;;
+            *sonara-settings*|*sonara-studio*) ;;
             *) SHELL_PIDS+=("$pid") ;;
         esac
     fi

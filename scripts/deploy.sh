@@ -52,7 +52,8 @@ mkdir -p "$BIN_DIR" "$SONARA_CFG" "$SONARA_DATA" "$SONARA_CACHE" "$NITRA_DATA" \
          "$HYPR_DIR" "$HYPR_SCRIPTS" "$QS_DIR/profiles" "$CANVAS_DIR" \
          "$HOME/.config/mako" "$HOME/.config/matugen" \
          "$HOME/Pictures/Wallpapers" "$HOME/Videos/WP_Videos" \
-         "$HOME/Pictures/ThemesIcons" "$HOME/Pictures/CanvasPreviews"
+         "$HOME/Pictures/ThemesIcons" "$HOME/Pictures/CanvasPreviews" \
+         "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"
 
 place_item() {
     local src="$1"
@@ -122,6 +123,8 @@ fi
 echo "[2/6] Installing CLI utilities ($MODE)..."
 place_item "$REPO_DIR/scripts/sonara-theme" "$BIN_DIR/sonara-theme"
 place_item "$REPO_DIR/scripts/sonara-wallpaper" "$BIN_DIR/sonara-wallpaper"
+[ -f "$REPO_DIR/scripts/sonara-studio" ] && place_item "$REPO_DIR/scripts/sonara-studio" "$BIN_DIR/sonara-studio"
+[ -f "$REPO_DIR/scripts/sonara-studio-api" ] && place_item "$REPO_DIR/scripts/sonara-studio-api" "$BIN_DIR/sonara-studio-api"
 for sc in "$REPO_DIR/configs/hypr/scripts"/*; do
     [ -f "$sc" ] || continue
     place_item "$sc" "$HYPR_SCRIPTS/$(basename "$sc")"
@@ -139,6 +142,14 @@ done
 ln -sfn "$QS_DIR/profiles/$DEFAULT_PROFILE" "$QS_DIR/profiles/active"
 
 place_item "$REPO_DIR/configs/sonara-settings" "$HOME/.config/sonara-settings"
+[ -d "$REPO_DIR/configs/sonara-studio" ] && place_item "$REPO_DIR/configs/sonara-studio" "$HOME/.config/sonara-studio"
+if [ -f "$REPO_DIR/defaults/applications/sonara-studio.desktop" ]; then
+    place_item "$REPO_DIR/defaults/applications/sonara-studio.desktop" "$HOME/.local/share/applications/sonara-studio.desktop"
+fi
+if [ -f "$REPO_DIR/defaults/icons/sonara-studio.svg" ]; then
+    place_item "$REPO_DIR/defaults/icons/sonara-studio.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/sonara-studio.svg"
+fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
 for cv in "$REPO_DIR/configs/quickshell-canvas"/*; do
     [ -d "$cv" ] || continue
@@ -218,7 +229,7 @@ for f in persona.json instructions.md system_protocol.txt live_protocol.txt prov
     [ -f "$NITRA_DATA/$f" ] || cp "$REPO_DIR/defaults/nitra/$f" "$NITRA_DATA/$f"
 done
 [ -f "$NITRA_DATA/.env" ] || { cp "$REPO_DIR/defaults/nitra/.env.example" "$NITRA_DATA/.env"; chmod 600 "$NITRA_DATA/.env"; }
-chmod +x "$HYPR_SCRIPTS"/*.sh "$HYPR_SCRIPTS"/sonaractl "$HYPR_SCRIPTS"/sonara-lock-info 2>/dev/null || true
+chmod +x "$HYPR_SCRIPTS"/*.sh "$HYPR_SCRIPTS"/sonaractl "$HYPR_SCRIPTS"/sonara-lock-info "$HYPR_SCRIPTS"/studio_tool.py 2>/dev/null || true
 
 echo "[6/6] Ensuring ~/.local/bin is on PATH..."
 if command -v fish >/dev/null 2>&1; then

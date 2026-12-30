@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sonara v1.0 Installer for Arch Linux
+# Sonara v1.1.0 Installer for Arch Linux
 # Usage: ./install.sh [--copy|--link] [--yes] [--skip-pkgs] [--no-ai]
 
 MODE="copy"
@@ -60,7 +60,7 @@ C_RST="\033[0m"
 banner() {
     echo ""
     echo -e "${C_ACC}╔══════════════════════════════════════════════════════╗${C_RST}"
-    echo -e "${C_ACC}║                  S O N A R A  v1.0                   ║${C_RST}"
+    echo -e "${C_ACC}║                  S O N A R A  v1.1.0                 ║${C_RST}"
     echo -e "${C_ACC}║     Modular Wayland Desktop Shell for Hyprland       ║${C_RST}"
     echo -e "${C_ACC}╚══════════════════════════════════════════════════════╝${C_RST}"
     echo ""
@@ -287,12 +287,13 @@ if [ ! -f "$HOME/.cache/qs_canvas_wp" ] && [ ! -f /tmp/qs_wp_current ]; then
 fi
 
 echo ""
-echo -e "${C_OK}✓ Sonara v1.0 installed successfully!${C_RST}"
+echo -e "${C_OK}✓ Sonara v1.1.0 installed successfully!${C_RST}"
 echo ""
 echo "Quick start:"
 echo "  • Launch Hyprland from TTY:  start-hyprland  (or Hyprland)"
 echo "  • Control CLI:               sonaractl status | theme | color | power | settings | ai"
 echo "  • Open Settings GUI:         sonaractl settings"
+echo "  • Open Sonara Studio:        sonara-studio  (2D/QML wallpaper & canvas editor)"
 if [ "$AI_ENABLED" -eq 1 ]; then
     echo "  • AI daemon:                 ${AI_DAEMON} (add API keys or Ollama in Settings -> AI & Memory)"
 fi

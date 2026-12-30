@@ -15,6 +15,7 @@ Scope {
     property string makoProfileMode: "quad-frame"
     property bool _profileMetaReady: false
     property bool _applyingState: false
+    property var shellPerches: []           // [{ id, xStart, xEnd, y, barH, isGlass }]
 
     readonly property bool isNeonHud: hudStyle === "neon"
     readonly property bool isGlassProfile: profileName === "quad-frame" || profileName === "flux-dial"
@@ -23,6 +24,7 @@ Scope {
         profileName = name || "quad-frame"
         hudStyle = style || "glass"
         makoProfileMode = makoMode || ""
+        shellPerches = []
         _profileMetaReady = true
         if (makoProfileMode !== "") {
             sh("(makoctl mode -a " + makoProfileMode + " || (sleep 0.6 && makoctl mode -a " + makoProfileMode + ")) >/dev/null 2>&1")

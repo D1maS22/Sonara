@@ -30,6 +30,66 @@ PanelWindow {
     readonly property int cavaExtraW: 118
     readonly property int specLen: 32
 
+    function publishPerches() {
+        if (AppState.profileName !== "chroma-stack") return
+        const W = stageWin.width
+        const H = stageWin.height
+        if (W < 300 || H < 200) {
+            AppState.shellPerches = []
+            return
+        }
+
+        const out = []
+
+        if (!MaterialTheme.blOpen) {
+            const t1 = stageWin.armT + 12
+            const x0 = stageWin.activeInset + t1 + 10
+            const x1 = stageWin.activeInset + blCorner.compactW + 40
+            if (x1 - x0 >= 56) {
+                out.push({
+                    id: "cs-bl",
+                    xStart: Math.round(x0),
+                    xEnd: Math.round(x1),
+                    y: Math.round(H - stageWin.activeInset - t1),
+                    barH: t1,
+                    isGlass: false
+                })
+            }
+        }
+
+        {
+            const t1 = 32
+            const w1 = 160
+            const x0 = W - stageWin.edgeInset - w1 + 18
+            const x1 = W - stageWin.edgeInset - t1 - 8
+            if (x1 - x0 >= 56) {
+                out.push({
+                    id: "cs-br",
+                    xStart: Math.round(x0),
+                    xEnd: Math.round(x1),
+                    y: Math.round(H - stageWin.edgeInset - t1),
+                    barH: t1,
+                    isGlass: false
+                })
+            }
+        }
+
+        AppState.shellPerches = out
+    }
+
+    onWidthChanged: publishPerches()
+    onHeightChanged: publishPerches()
+    Component.onCompleted: Qt.callLater(publishPerches)
+
+    Connections {
+        target: MaterialTheme
+        function onBlOpenChanged() { stageWin.publishPerches() }
+    }
+    Connections {
+        target: AppState
+        function onProfileNameChanged() { stageWin.publishPerches() }
+    }
+
     // =========================================================================
     // ДВИЖОК ГЛАДКОЙ ЗАПОЛНЕННОЙ ВОЛНЫ CAVA (внутри выдвижных L-плеч)
     // =========================================================================
@@ -415,6 +475,7 @@ PanelWindow {
 
         onHvAnimChanged: if (blCanvas.available) blCanvas.requestPaint()
         onCurArmWChanged: if (blCanvas.available) blCanvas.requestPaint()
+        onCompactWChanged: stageWin.publishPerches()
 
         Canvas {
             id: blCanvas

@@ -209,6 +209,68 @@ Scope {
         color: "transparent"
         mask: Region {}
 
+        function publishPerches() {
+            if (AppState.profileName !== "quad-frame") return
+            const W = frameWin.width
+            const H = frameWin.height
+            if (W < 300 || H < 200) {
+                AppState.shellPerches = []
+                return
+            }
+
+            const barH = AppState.frameT
+            const seatY = H - barH
+            const blW = AppState.hubBLOpen ? AppState.hubBLTargetW : AppState.cornerSize
+            const brW = AppState.hubBROpen ? AppState.hubBRTargetW : AppState.cornerSize
+            const halfW = W * 0.5
+            const centerGap = (AppState.wsMode === "grid") ? 28 : 6
+
+            const out = []
+            function pushSeg(id, x0, x1) {
+                const a = Math.round(x0)
+                const b = Math.round(x1)
+                if (b - a >= 56) {
+                    out.push({ id: id, xStart: a, xEnd: b, y: Math.round(seatY), barH: barH, isGlass: true })
+                }
+            }
+
+            const leftStart = blW + AppState.filletR + 4
+            const leftEnd = halfW - centerGap
+            const blZoneW = halfW - blW - 40
+            if (blZoneW >= 210) {
+                const audioCx = (blW + 12) + blZoneW * 0.5
+                pushSeg("qf-bl-outer", leftStart, audioCx - 114)
+                pushSeg("qf-bl-inner", audioCx + 114, leftEnd)
+            } else {
+                pushSeg("qf-bl-full", leftStart, leftEnd)
+            }
+
+            const rightStart = halfW + centerGap
+            const rightEnd = W - brW - AppState.filletR - 4
+            const brZoneW = halfW - brW - 40
+            if (brZoneW >= 180) {
+                const batCx = (halfW + 28) + brZoneW * 0.5
+                pushSeg("qf-br-inner", rightStart, batCx - 98)
+                pushSeg("qf-br-outer", batCx + 98, rightEnd)
+            } else {
+                pushSeg("qf-br-full", rightStart, rightEnd)
+            }
+
+            AppState.shellPerches = out
+        }
+
+        onWidthChanged: publishPerches()
+        onHeightChanged: publishPerches()
+        Component.onCompleted: Qt.callLater(publishPerches)
+
+        Connections {
+            target: AppState
+            function onHubBLOpenChanged() { frameWin.publishPerches() }
+            function onHubBROpenChanged() { frameWin.publishPerches() }
+            function onWsModeChanged() { frameWin.publishPerches() }
+            function onProfileNameChanged() { frameWin.publishPerches() }
+        }
+
         // Склейка активируется только когда соответствующий угол полностью закрыт (60x60)
         property real gTL: (AppState.cornerGlueEnabled && AppState.glueTL && !AppState.hubTLOpen && !AppState.wsTransitioning) ? 1.0 : 0.0
         property real gTR: (AppState.cornerGlueEnabled && AppState.glueTR && !AppState.hubTROpen && !AppState.wsTransitioning) ? 1.0 : 0.0

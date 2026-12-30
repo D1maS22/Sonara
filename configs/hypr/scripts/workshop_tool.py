@@ -65,8 +65,10 @@ BUILTIN_MANIFESTS: dict[str, dict[str, Any]] = {
         "entry": "main.qml",
         "preview": "preview.png",
         "settings": [
+            {"type": "section", "label": {"ru": "Сферы", "en": "Orbs", "uk": "Сфери"}},
             {"key": "orbCount", "type": "slider", "label": {"ru": "Количество сфер", "en": "Orb count", "uk": "Кількість сфер"}, "min": 40, "max": 130, "step": 4, "default": 88},
             {"key": "blurScale", "type": "slider", "label": {"ru": "Размер ореола", "en": "Glow size", "uk": "Розмір ореолу"}, "min": 0.7, "max": 1.5, "step": 0.05, "default": 1.0},
+            {"type": "section", "label": {"ru": "Движение и курсор", "en": "Motion & cursor", "uk": "Рух і курсор"}},
             {"key": "colorSpeed", "type": "slider", "label": {"ru": "Скорость смены цвета", "en": "Color speed", "uk": "Швидкість зміни кольору"}, "min": 0.5, "max": 2.0, "step": 0.1, "default": 1.0},
             {"key": "driftFreedom", "type": "slider", "label": {"ru": "Свобода дрейфа", "en": "Drift freedom", "uk": "Свобода дрейфу"}, "min": 0.5, "max": 2.0, "step": 0.1, "default": 1.0},
             {"key": "cursorReact", "type": "toggle", "label": {"ru": "Реакция на курсор", "en": "Cursor interaction", "uk": "Реакція на курсор"}, "default": True},
@@ -87,11 +89,14 @@ BUILTIN_MANIFESTS: dict[str, dict[str, Any]] = {
         "entry": "main.qml",
         "preview": "preview.png",
         "settings": [
+            {"type": "section", "label": {"ru": "Солнце", "en": "Sun", "uk": "Сонце"}},
             {"key": "sunSize", "type": "slider", "label": {"ru": "Размер солнца", "en": "Sun size", "uk": "Розмір сонця"}, "min": 0.10, "max": 0.21, "step": 0.005, "default": 0.145},
             {"key": "sunLift", "type": "slider", "label": {"ru": "Высота солнца", "en": "Sun elevation", "uk": "Висота сонця"}, "min": 0.70, "max": 1.50, "step": 0.05, "default": 1.12},
             {"key": "sunStripeSpeed", "type": "slider", "label": {"ru": "Скорость полос солнца", "en": "Sun stripe speed", "uk": "Швидкість смуг сонця"}, "min": 0.0, "max": 2.5, "step": 0.1, "default": 1.0},
+            {"type": "section", "label": {"ru": "Трасса и цвета", "en": "Grid & colors", "uk": "Траса та кольори"}},
             {"key": "gridSpeed", "type": "slider", "label": {"ru": "Скорость трассы", "en": "Grid speed", "uk": "Швидкість траси"}, "min": 0.4, "max": 2.0, "step": 0.1, "default": 1.0},
             {"key": "accentMix", "type": "slider", "label": {"ru": "Подмешивание акцента", "en": "Accent tint mix", "uk": "Підмішування акценту"}, "min": 0.0, "max": 0.6, "step": 0.05, "default": 0.15},
+            {"type": "section", "label": {"ru": "Окружение", "en": "Scenery", "uk": "Оточення"}},
             {"key": "showPalms", "type": "toggle", "label": {"ru": "Пальмы по краям", "en": "Side palms", "uk": "Пальми по краях"}, "default": True},
             {"key": "showClouds", "type": "toggle", "label": {"ru": "Облака-дымки", "en": "Haze clouds", "uk": "Хмари-серпанки"}, "default": True},
         ],
@@ -111,9 +116,11 @@ BUILTIN_MANIFESTS: dict[str, dict[str, Any]] = {
         "entry": "main.qml",
         "preview": "preview.png",
         "settings": [
+            {"type": "section", "label": {"ru": "Спектр и свечение", "en": "Spectrum & glow", "uk": "Спектр і світіння"}},
             {"key": "ringIntensity", "type": "slider", "label": {"ru": "Амплитуда колец", "en": "Ring amplitude", "uk": "Амплітуда кілець"}, "min": 0.4, "max": 2.0, "step": 0.1, "default": 1.0},
             {"key": "nebulaGlow", "type": "slider", "label": {"ru": "Яркость туманности", "en": "Nebula glow", "uk": "Яскравість туманності"}, "min": 0.4, "max": 1.8, "step": 0.1, "default": 1.0},
             {"key": "sparkSpeed", "type": "slider", "label": {"ru": "Скорость искр", "en": "Spark speed", "uk": "Швидкість іскор"}, "min": 0.3, "max": 2.2, "step": 0.1, "default": 1.0},
+            {"type": "section", "label": {"ru": "Эффекты и курсор", "en": "Effects & cursor", "uk": "Ефекти та курсор"}},
             {"key": "shockwaves", "type": "toggle", "label": {"ru": "Ударные волны баса", "en": "Bass shockwaves", "uk": "Ударні хвилі басу"}, "default": True},
             {"key": "cursorGravity", "type": "toggle", "label": {"ru": "Гравитация курсора", "en": "Cursor gravity", "uk": "Гравітація курсора"}, "default": True},
         ],
@@ -327,6 +334,11 @@ def normalize_settings(raw_settings: Any, lang: str = "ru") -> list[dict[str, An
     for item in raw_settings:
         if not isinstance(item, dict):
             continue
+        if str(item.get("type") or "").strip().lower() == "section":
+            sec_lbl = pick_i18n(item.get("label"), lang, str(item.get("title") or "").strip())
+            if sec_lbl:
+                res.append({"type": "section", "label": sec_lbl})
+            continue
         key = item.get("key")
         stype = item.get("type", "slider")
         if not isinstance(key, str) or not key or stype not in ("slider", "toggle", "select", "color"):
@@ -356,6 +368,8 @@ def normalize_settings(raw_settings: Any, lang: str = "ru") -> list[dict[str, An
 def merge_canvas_cfg(settings: list[dict[str, Any]], overrides: dict[str, Any]) -> dict[str, Any]:
     merged: dict[str, Any] = {}
     for spec in settings:
+        if spec.get("type") == "section" or "key" not in spec:
+            continue
         k = spec["key"]
         raw = overrides[k] if k in overrides else spec.get("default")
         merged[k] = coerce_setting_value(spec, raw)

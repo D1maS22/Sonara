@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+STUDIO_DIR="$HOME/.config/sonara-studio"
+TARGET_CANVAS="${1:-}"
+
+if pgrep -f "quickshell.*sonara-studio" >/dev/null 2>&1; then
+    if [ -n "$TARGET_CANVAS" ]; then
+        printf '%s\n' "$TARGET_CANVAS" > /tmp/sonara_studio_open
+    fi
+    if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl dispatch focuswindow 'title:^Sonara Studio$' >/dev/null 2>&1 || true
+    fi
+    exit 0
+fi
+
+export QT_LOGGING_RULES="qt.qpa.wayland.textinput=false"
+if [ -n "$TARGET_CANVAS" ]; then
+    export SONARA_STUDIO_CANVAS="$TARGET_CANVAS"
+fi
+exec setsid -f quickshell -p "$STUDIO_DIR" >/tmp/sonara-studio.log 2>&1

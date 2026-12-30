@@ -731,6 +731,21 @@ PanelWindow {
         Quickshell.execDetached(["python3", settingsTool, "set-state", JSON.stringify(patch)])
     }
 
+
+    Process {
+        id: extProfileWatchProc
+        running: true
+        command: ["python3", "-u", "-c", "import json, os, time\np = os.path.expanduser('~/.config/sonara/state.json')\nlast = None\nwhile True:\n    try:\n        if os.path.isfile(p):\n            d = json.load(open(p, encoding='utf-8'))\n            prof = str(d.get('activeProfile') or '')\n            if prof and prof != last:\n                if last is not None:\n                    print(prof, flush=True)\n                last = prof\n    except Exception:\n        pass\n    time.sleep(0.25)\n"]
+        stdout: SplitParser {
+            onRead: line => {
+                const p = line.trim()
+                if (!p || p === win.activeProfile) return
+                win.activeProfile = p
+                win.sonaraState = Object.assign({}, win.sonaraState || ({}), { activeProfile: p })
+            }
+        }
+    }
+
     function applyProfile(name) {
         if (!name || name === activeProfile) return
         activeProfile = name
@@ -2060,7 +2075,10 @@ PanelWindow {
                                 spacing: 12
 
                                 ColumnLayout {
-                                    Layout.preferredWidth: 265
+                                    Layout.minimumWidth: 226
+                                    Layout.maximumWidth: 226
+                                    Layout.fillWidth: false
+                                    Layout.preferredWidth: 226
                                     Layout.fillHeight: true
                                     spacing: 8
 
@@ -2109,14 +2127,18 @@ PanelWindow {
                                 }
 
                                 ColumnLayout {
-                                    Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
+                                    Layout.minimumWidth: 0
+                                    Layout.preferredWidth: 0
+                                    Layout.fillWidth: true
 
                                     RowLayout {
                                         Layout.fillWidth: true; visible: win.selectedScene !== null
                                         ColumnLayout {
-                                            Layout.fillWidth: true; spacing: 2
+                                            Layout.minimumWidth: 0
+                                            Layout.preferredWidth: 0
+                                            Layout.fillWidth: true
                                             Text { text: win.selectedScene ? win.selectedScene.name : ""; color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 14; font.bold: true }
-                                            Text { Layout.fillWidth: true; text: win.selectedScene ? (win.selectedScene.description || "") : ""; wrapMode: Text.WordWrap; color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
+                                            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; text: win.selectedScene ? (win.selectedScene.description || "") : ""; wrapMode: Text.WordWrap; color: win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
                                         }
                                         PillBtn {
                                             active: win.selectedScene && win.activeCanvas !== win.selectedScene.id
@@ -2135,6 +2157,15 @@ PanelWindow {
                                             text: "󰏘"
                                             onClicked: if (win.selectedScene) win.applyColorScheme({ source: "canvas", canvasId: win.selectedScene.id })
                                         }
+                                        PillBtn {
+                                            visible: win.selectedScene !== null
+                                            text: "󰏫  " + win.tr("settings_btn_studio", "Studio")
+                                            onClicked: {
+                                                const cid = win.selectedScene ? win.selectedScene.id : ""
+                                                Quickshell.execDetached([win.homeDir + "/.local/bin/sonara-studio", cid])
+                                                Qt.quit()
+                                            }
+                                        }
                                     }
 
                                     Flickable {
@@ -2144,15 +2175,49 @@ PanelWindow {
                                             id: cfgCol; width: parent.width; spacing: 8
                                             Repeater {
                                                 model: win.selectedScene ? (win.selectedScene.settings || []) : []
-                                                delegate: CardBox {
-                                                    id: ctrlBox
+                                                delegate: Item {
+                                                    id: ctrlWrap
                                                     required property var modelData
+                                                    required property int index
+                                                    readonly property bool isSection: modelData.type === "section"
                                                     readonly property string cid: win.selectedScene ? win.selectedScene.id : ""
-                                                    readonly property var curVal: win.getSettingVal(cid, modelData.key, modelData.default)
+                                                    readonly property var curVal: isSection ? null : win.getSettingVal(cid, modelData.key, modelData.default)
                                                     Layout.fillWidth: true
-                                                    implicitHeight: ctrlInner.implicitHeight + 18
-                                                    ColumnLayout {
-                                                        id: ctrlInner; anchors.fill: parent; anchors.margins: 9; spacing: 6
+                                                    Layout.topMargin: (isSection && index > 0) ? 8 : 0
+                                                    implicitHeight: isSection ? (secRow.implicitHeight + 4) : (ctrlInner.implicitHeight + 18)
+
+                                                    RowLayout {
+                                                        id: secRow
+                                                        visible: ctrlWrap.isSection
+                                                        anchors.left: parent.left
+                                                        anchors.right: parent.right
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        anchors.leftMargin: 4
+                                                        anchors.rightMargin: 4
+                                                        spacing: 8
+                                                        Text {
+                                                            text: String(ctrlWrap.modelData.label || "").toUpperCase()
+                                                            color: win.dim
+                                                            font.family: "JetBrainsMono Nerd Font"
+                                                            font.pixelSize: 10
+                                                            font.bold: true
+                                                        }
+                                                        Rectangle {
+                                                            Layout.fillWidth: true
+                                                            height: 1
+                                                            color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.24)
+                                                        }
+                                                    }
+
+                                                    CardBox {
+                                                        id: ctrlBox
+                                                        visible: !ctrlWrap.isSection
+                                                        anchors.fill: parent
+                                                        readonly property var modelData: ctrlWrap.modelData
+                                                        readonly property string cid: ctrlWrap.cid
+                                                        readonly property var curVal: ctrlWrap.curVal
+                                                        ColumnLayout {
+                                                            id: ctrlInner; anchors.fill: parent; anchors.margins: 9; spacing: 6
                                                         RowLayout {
                                                             visible: ctrlBox.modelData.type === "slider"
                                                             Layout.fillWidth: true
@@ -2182,13 +2247,14 @@ PanelWindow {
                                                                     model: ctrlBox.modelData.options || []
                                                                     delegate: PillBtn {
                                                                         required property var modelData
-                                                                        btnH: 26; text: modelData.label || String(modelData.value)
+                                                                        btnH: 26; text: ctrlBox.modelData.key === "inputMode" ? win.tr("canvas_input_" + modelData.value, modelData.label || String(modelData.value)) : (typeof modelData.label === "object" && modelData.label !== null ? (modelData.label[win.langCode] || modelData.label.en || String(modelData.value)) : (modelData.label || String(modelData.value)))
                                                                         active: ctrlBox.curVal === modelData.value
                                                                         onClicked: win.updateSetting(ctrlBox.cid, ctrlBox.modelData.key, modelData.value, true)
                                                                     }
                                                                 }
                                                             }
                                                         }
+                                                    }
                                                     }
                                                 }
                                             }

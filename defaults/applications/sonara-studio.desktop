@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Sonara Studio
+GenericName=Canvas Editor
+Comment=Interactive 2D QML canvas editor & signal simulator for Sonara
+Comment[ru]=Редактор интерактивных QML-канвасов и симулятор сигналов для Sonara
+Comment[uk]=Редактор інтерактивних QML-канвасів і симулятор сигналів для Sonara
+Exec=sonara-studio
+Icon=sonara-studio
+Terminal=false
+Categories=Graphics;Development;Utility;
+Keywords=sonara;studio;canvas;wallpaper;qml;editor;hyprland;
+StartupWMClass=quickshell

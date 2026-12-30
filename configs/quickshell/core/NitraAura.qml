@@ -9,6 +9,8 @@ Scope {
 
     readonly property bool isCyber: AppState.profileName === "cyber-hud"
     readonly property bool isFlux: AppState.profileName === "flux-dial"
+    readonly property bool isSplitTopPill: isFlux
+    readonly property int splitCenterGap: 480
     readonly property bool isMaterial: AppState.profileName === "chroma-stack"
     readonly property bool isEco: AppState.powerProfile === "power-saver"
 
@@ -289,7 +291,7 @@ Scope {
         id: pillHideTimer
         interval: 2400
         onTriggered: {
-            if (pillHover.hovered) {
+            if (pillHover.hovered || splitLeftHover.hovered || splitRightHover.hovered) {
                 pillHideTimer.interval = 900
                 pillHideTimer.restart()
                 return
@@ -545,16 +547,9 @@ Scope {
     // =========================================================================
     PanelWindow {
         id: pillWin
-        visible: AppState.aiEnabled && root.pillMapped && !AppState.inFullscreen
+        visible: AppState.aiEnabled && root.pillMapped && !AppState.inFullscreen && !root.isSplitTopPill
         anchors.top: true
-        margins.top: {
-            if (root.isCyber) {
-                return (AppState.barPos === "top") ? (AppState.barH + (AppState.modHeights[4] || 0) + 12) : 14
-            }
-            if (root.isFlux) return 52
-            if (root.isMaterial) return 44
-            return AppState.frameT + 14
-        }
+        margins.top: (AppState.profileName === "cyber-hud" && AppState.barPos === "top") ? (AppState.barH + 4) : 4
         implicitWidth: 660
         implicitHeight: 54
 
@@ -748,6 +743,218 @@ Scope {
                             activeCol: "#ffcc66"
                             onClicked: AppState.toggleNitraPause()
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // 2b. РАЗДЕЛЬНАЯ КАПСУЛА ДЛЯ ПРОФИЛЕЙ С ЦЕНТРАЛЬНЫМ ВЕРХНИМ ХАБОМ (flux-dial)
+    //     Слева: статус + индикатор · Центр: чистый «пляжик» · Справа: кнопки ИИ
+    // =========================================================================
+    PanelWindow {
+        id: splitPillWin
+        visible: AppState.aiEnabled && root.pillMapped && !AppState.inFullscreen && root.isSplitTopPill
+        anchors.top: true
+        margins.top: 4
+        implicitWidth: 1360
+        implicitHeight: 50
+
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "qs-nitra-pill"
+        color: "transparent"
+
+        Item {
+            id: splitLeftHitProxy
+            x: splitLeftCard.x
+            y: splitLeftCard.y
+            width: root.pillOpen ? splitLeftCard.width : 0
+            height: root.pillOpen ? splitLeftCard.height : 0
+        }
+        Item {
+            id: splitRightHitProxy
+            x: splitRightCard.x
+            y: splitRightCard.y
+            width: root.pillOpen ? splitRightCard.width : 0
+            height: root.pillOpen ? splitRightCard.height : 0
+        }
+        mask: Region {
+            regions: [
+                Region { item: splitLeftHitProxy },
+                Region { item: splitRightHitProxy }
+            ]
+        }
+
+        Item {
+            anchors.fill: parent
+            clip: true
+
+            // ЛЕВОЕ КРЫЛО: индикатор + название действия + бейдж моста
+            Rectangle {
+                id: splitLeftCard
+                readonly property real maxW: Math.max(120, parent.width * 0.5 - root.splitCenterGap * 0.5 - 12)
+                width: Math.min(maxW, splitLeftRow.implicitWidth + 24)
+                height: 38
+                x: Math.max(8, Math.round(parent.width * 0.5 - root.splitCenterGap * 0.5 - width))
+                y: root.pillOpen ? 4 : (-height - 14)
+                radius: 19
+                color: Qt.rgba(0.035, 0.042, 0.072, 0.88)
+                border.width: 1.5
+                border.color: Qt.rgba(root.pillTone.r, root.pillTone.g, root.pillTone.b, 0.72)
+
+                Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                HoverHandler {
+                    id: splitLeftHover
+                    onHoveredChanged: {
+                        if (!hovered && !splitRightHover.hovered && !root.pillSticky && root.pillOpen && !pillHideTimer.running) {
+                            pillHideTimer.interval = 900
+                            pillHideTimer.restart()
+                        }
+                    }
+                }
+
+                Row {
+                    id: splitLeftRow
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    Row {
+                        visible: root.status === "speaking" && root.pillSticky
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Repeater {
+                            model: root.eqLevels
+                            delegate: Rectangle {
+                                required property real modelData
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 3
+                                height: Math.max(4, Math.round(modelData * 18))
+                                radius: 2
+                                color: root.pillTone
+                                Behavior on height { NumberAnimation { duration: 60 } }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: !(root.status === "speaking" && root.pillSticky)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.pillGlyph
+                        color: root.pillTone
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 14
+                        font.bold: true
+                        opacity: root.isActiveState ? (0.65 + root.breath * 0.35) : 1.0
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.pillTitle
+                        color: "#ffffff"
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 12
+                        font.bold: true
+                        elide: Text.ElideRight
+                        width: Math.min(implicitWidth, 170)
+                    }
+
+                    Rectangle {
+                        visible: root.pillSub.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1; height: 14
+                        color: "#28ffffff"
+                    }
+
+                    Text {
+                        visible: root.pillSub.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.pillSub
+                        color: AppState.dim
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                        width: Math.min(implicitWidth, 145)
+                    }
+
+                    Rectangle {
+                        visible: root.bridgeCount > 0 && !root.pillIsBridgeOnly
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: splitBrLbl.implicitWidth + 12
+                        height: 20
+                        radius: 10
+                        color: "#224de8ff"
+                        border.width: 1
+                        border.color: "#554de8ff"
+                        Text {
+                            id: splitBrLbl
+                            anchors.centerIn: parent
+                            text: "󰊗 " + root.bridgeSummary
+                            color: "#4de8ff"
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 10
+                            font.bold: true
+                        }
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: AppState.openNitraChat()
+                }
+            }
+
+            // ПРАВОЕ КРЫЛО: быстрые кнопки взаимодействия с ИИ (Чат | Live Audio | Пауза)
+            Rectangle {
+                id: splitRightCard
+                width: splitRightRow.implicitWidth + 16
+                height: 38
+                x: Math.min(parent.width - width - 8, Math.round(parent.width * 0.5 + root.splitCenterGap * 0.5))
+                y: root.pillOpen ? 4 : (-height - 14)
+                radius: 19
+                color: Qt.rgba(0.035, 0.042, 0.072, 0.88)
+                border.width: 1.5
+                border.color: Qt.rgba(root.pillTone.r, root.pillTone.g, root.pillTone.b, 0.72)
+
+                Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                HoverHandler {
+                    id: splitRightHover
+                    onHoveredChanged: {
+                        if (!hovered && !splitLeftHover.hovered && !root.pillSticky && root.pillOpen && !pillHideTimer.running) {
+                            pillHideTimer.interval = 900
+                            pillHideTimer.restart()
+                        }
+                    }
+                }
+
+                Row {
+                    id: splitRightRow
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    PillActionBtn {
+                        glyph: "󰍡"
+                        active: false
+                        onClicked: AppState.openNitraChat()
+                    }
+
+                    PillActionBtn {
+                        glyph: "󰍬"
+                        active: root.isLive
+                        activeCol: "#50fa7b"
+                        onClicked: AppState.toggleNitraLive()
+                    }
+
+                    PillActionBtn {
+                        glyph: root.isPaused ? "󰐊" : "󰏤"
+                        active: root.isPaused
+                        activeCol: "#ffcc66"
+                        onClicked: AppState.toggleNitraPause()
                     }
                 }
             }
