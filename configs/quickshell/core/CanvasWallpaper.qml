@@ -61,6 +61,72 @@ Scope {
 
     property string loadedPath: ""
     property string pendingPath: AppState.activeCanvasPath
+    property int reloadRev: 0
+    property string _lastRevKey: ""
+    property bool _revInitialized: false
+
+    readonly property string currentCid: {
+        if ("activeCanvas" in AppState && AppState.activeCanvas) return String(AppState.activeCanvas)
+        if ("activeCanvasId" in AppState && AppState.activeCanvasId) return String(AppState.activeCanvasId)
+        const p = String(loadedPath || pendingPath || "")
+        const m1 = p.match(new RegExp("/([^/]+)/main\\.qml$"))
+        if (m1) return m1[1]
+        const m2 = p.match(new RegExp("/([^/]+)\\.qml$"))
+        return m2 ? m2[1] : ""
+    }
+
+    function applyRevJson(raw) {
+        const s = String(raw || "").trim()
+        if (!s || s === "{}") {
+            _revInitialized = true
+            return
+        }
+        try {
+            const d = JSON.parse(s)
+            if (d && d.id && d.rev !== undefined) {
+                const key = String(d.id) + ":" + String(d.rev)
+                if (!_revInitialized) {
+                    _lastRevKey = key
+                    _revInitialized = true
+                    return
+                }
+                if (key !== _lastRevKey) {
+                    _lastRevKey = key
+                    sceneItem = null
+                    sceneCaps = ({})
+                    reloadRev += 1
+                }
+            }
+        } catch (e) {}
+    }
+
+    Component.onCompleted: {
+        AppState.sh("[ -f /tmp/sonara_canvas_rev ] || printf '{}' > /tmp/sonara_canvas_rev")
+        revReloadDebounce.restart()
+    }
+
+    Timer {
+        id: revReloadDebounce
+        interval: 80
+        repeat: false
+        onTriggered: revWatcher.reload()
+    }
+
+    Timer {
+        id: revPollGuard
+        interval: 1200
+        repeat: true
+        running: canvasRoot.isActive
+        onTriggered: revWatcher.reload()
+    }
+
+    FileView {
+        id: revWatcher
+        path: "/tmp/sonara_canvas_rev"
+        watchChanges: true
+        onFileChanged: revReloadDebounce.restart()
+        onLoaded: canvasRoot.applyRevJson(text())
+    }
 
     function setLoadedPath(nextPath) {
         if (loadedPath === nextPath) return
@@ -172,7 +238,7 @@ Scope {
             id: sceneLoader
             anchors.fill: parent
             active: canvasRoot.loadedPath !== ""
-            source: canvasRoot.loadedPath !== "" ? ("file://" + canvasRoot.loadedPath) : ""
+            source: canvasRoot.loadedPath !== "" ? ("file://" + canvasRoot.loadedPath + "?v=" + canvasRoot.reloadRev) : ""
             onStatusChanged: canvasRoot.syncSceneCaps()
             onItemChanged: canvasRoot.syncSceneCaps()
         }
@@ -246,7 +312,7 @@ Scope {
         ignoreUnknownSignals: true
         function onSoundSeqChanged() {
             if (canvasRoot.isPaused || AppState.inFullscreen || !canvasRoot.sceneItem || !canvasRoot.sceneItem.soundFile) return
-            const cid = AppState.activeCanvasId || ""
+            const cid = canvasRoot.currentCid
             if (!cid) return
             const vol = Math.max(0.0, Math.min(1.0, Number(canvasRoot.sceneItem.soundVol !== undefined ? canvasRoot.sceneItem.soundVol : 0.75)))
             AppState.sh("python3 ~/.config/hypr/scripts/studio_tool.py sound-play " + JSON.stringify(cid) + " " + JSON.stringify(String(canvasRoot.sceneItem.soundFile)) + " " + vol.toFixed(3))

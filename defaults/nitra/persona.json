@@ -14,6 +14,10 @@
     "ja": "ja-JP-NanamiNeural",
     "ko": "ko-KR-SunHiNeural",
     "tr": "tr-TR-EmelNeural",
-    "zh_TW": "zh-TW-HsiaoChenNeural"
+    "zh_TW": "zh-TW-HsiaoChenNeural",
+    "pl": "pl-PL-ZofiaNeural",
+    "de": "de-DE-KatjaNeural",
+    "es": "es-ES-ElviraNeural",
+    "pt_BR": "pt-BR-FranciscaNeural"
   }
 }

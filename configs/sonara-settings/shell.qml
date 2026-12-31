@@ -883,8 +883,53 @@ PanelWindow {
         else if (!devFlushTimer.running) devFlushTimer.start()
     }
 
+    property var availableLocales: [
+        { code: "en", label: "English (en)" },
+        { code: "uk", label: "Українська (uk)" },
+        { code: "ru", label: "Русский (ru)" },
+        { code: "pl", label: "Polski (pl)" },
+        { code: "de", label: "Deutsch (de)" },
+        { code: "es", label: "Español (es)" },
+        { code: "pt_BR", label: "Português (BR)" },
+        { code: "tr", label: "Türkçe (tr)" },
+        { code: "zh_TW", label: "繁體中文 (臺灣)" },
+        { code: "ja", label: "日本語 (ja)" },
+        { code: "ko", label: "한국어 (ko)" }
+    ]
+
+    Process {
+        id: localesScanProc
+        running: true
+        command: [
+            "python3", "-c",
+            "import json, pathlib\n" +
+            "d = pathlib.Path.home() / '.local/share/sonara/locales'\n" +
+            "order = ['en','uk','ru','pl','de','es','pt_BR','tr','zh_TW','ja','ko']\n" +
+            "items = []\n" +
+            "for p in sorted(d.glob('*.json')):\n" +
+            "    try:\n" +
+            "        obj = json.loads(p.read_text(encoding='utf-8'))\n" +
+            "        if isinstance(obj, dict):\n" +
+            "            items.append({'code': p.stem, 'label': str(obj.get('meta_lang_name') or p.stem)})\n" +
+            "    except Exception:\n" +
+            "        pass\n" +
+            "items.sort(key=lambda x: (order.index(x['code']) if x['code'] in order else 999, x['code']))\n" +
+            "print(json.dumps(items, ensure_ascii=False))\n"
+        ]
+        stdout: SplitParser {
+            onRead: line => {
+                const s = line.trim()
+                if (!s) return
+                try {
+                    const arr = JSON.parse(s)
+                    if (Array.isArray(arr) && arr.length > 0) win.availableLocales = arr
+                } catch (e) {}
+            }
+        }
+    }
+
     function setLanguage(code) {
-        if (!code || code === langCode) return
+        if (!code || code === langCode || !/^[A-Za-z0-9_-]{2,20}$/.test(code)) return
         langCode = code
         sh("mkdir -p ~/.config/sonara && printf '%s\\n' '" + code + "' > ~/.config/sonara/lang && printf 'refresh_lang' > /tmp/qs_bridge_cmd && (~/.config/hypr/scripts/sonara-lock-info sync-i18n >/dev/null 2>&1 || true)")
         langReloadTimer.restart()
@@ -3699,15 +3744,7 @@ PanelWindow {
                                     Flow {
                                         Layout.fillWidth: true; spacing: 8
                                         Repeater {
-                                            model: [
-                                                { code: "en", label: "English (en)" },
-                                                { code: "uk", label: "Українська (uk)" },
-                                                { code: "ru", label: "Русский (ru)" },
-                                                { code: "zh_TW", label: "繁體中文 (臺灣)" },
-                                                { code: "ja", label: "日本語 (ja)" },
-                                                { code: "ko", label: "한국어 (ko)" },
-                                                { code: "tr", label: "Türkçe (tr)" }
-                                            ]
+                                            model: win.availableLocales
                                             delegate: PillBtn {
                                                 required property var modelData
                                                 text: modelData.label

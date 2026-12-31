@@ -260,10 +260,10 @@ Item {
                                 topPadding: 6
                                 bottomPadding: 6
                                 placeholderText: aiPane.assistMode === "guide"
-                                    ? "e.g. Как протестировать onClick? / Как сделать цикл через sleep_for и loop?"
+                                    ? aiPane.tr("studio_ai_ph_guide", "e.g. How to test onClick? / How to make a loop with sleep_for and loop?")
                                     : (aiPane.assistMode === "preset"
-                                        ? "e.g. Собери ночной киберпанк-пресет: LED CAVA снизу, дождь с брызгами от окон, часы и клик со звуком"
-                                        : "Describe a custom raw QML shader/canvas scene...")
+                                        ? aiPane.tr("studio_ai_ph_preset", "e.g. Build a night cyberpunk preset: LED CAVA below, rain splashing off windows, clock and click sound")
+                                        : aiPane.tr("studio_ai_ph_raw", "Describe a custom raw QML shader/canvas scene..."))
                                 background: Rectangle { color: "transparent" }
                                 onCursorRectangleChanged: {
                                     if (!activeFocus) return

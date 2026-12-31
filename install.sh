@@ -115,38 +115,62 @@ if [ "$FORCE_NO_AI" -eq 1 ]; then
 fi
 
 if [ "$AUTO_YES" -eq 0 ]; then
-    echo -e "${C_ACC}[1/3] Interface language:${C_RST}"
-    echo "  1) English (en)       [default]"
-    echo "  2) Українська (uk)"
-    echo "  3) Русский (ru)"
-    echo "  4) 繁體中文 (臺灣) (zh_TW)"
-    echo "  5) 日本語 (ja)"
-    echo "  6) 한국어 (ko)"
-    echo "  7) Türkçe (tr)"
-    read -rp "Select [1-7]: " lang_choice
-    case "${lang_choice:-1}" in
-        2) CHOSEN_LANG="uk" ;;
-        3) CHOSEN_LANG="ru" ;;
-        4) CHOSEN_LANG="zh_TW" ;;
-        5) CHOSEN_LANG="ja" ;;
-        6) CHOSEN_LANG="ko" ;;
-        7) CHOSEN_LANG="tr" ;;
-        *) CHOSEN_LANG="en" ;;
-    esac
+    LANG_CODES=()
+    LANG_LABELS=()
+    for _cand in "$REPO_DIR/defaults/locales/en.json" "$REPO_DIR/defaults/locales"/*.json; do
+        [ -f "$_cand" ] || continue
+        _code="$(basename "$_cand" .json)"
+        _seen_flag=0
+        for _seen in "${LANG_CODES[@]}"; do
+            [ "$_seen" = "$_code" ] && _seen_flag=1 && break
+        done
+        [ "$_seen_flag" -eq 1 ] && continue
+        _lbl="$(sed -n 's/^[[:space:]]*"meta_lang_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_cand" | head -n 1)"
+        [ -z "$_lbl" ] && _lbl="$_code"
+        LANG_CODES+=("$_code")
+        LANG_LABELS+=("$_lbl")
+    done
+    if [ "${#LANG_CODES[@]}" -eq 0 ]; then
+        LANG_CODES=("en")
+        LANG_LABELS=("English (en)")
+    fi
 
-    echo ""
-    echo -e "${C_ACC}[2/3] Default desktop profile (switchable anytime via sonaractl theme):${C_RST}"
-    echo "  1) chroma-stack   — Material 3 Expressive corner decks [default]"
-    echo "  2) quad-frame     — Liquid glass frame & 4 corner hubs"
-    echo "  3) flux-dial      — Radial gear hub & floating core"
-    echo "  4) cyber-hud      — Neon edge bar & side drawer"
-    read -rp "Select [1-4]: " prof_choice
-    case "${prof_choice:-1}" in
-        2) CHOSEN_PROFILE="quad-frame" ;;
-        3) CHOSEN_PROFILE="flux-dial" ;;
-        4) CHOSEN_PROFILE="cyber-hud" ;;
-        *) CHOSEN_PROFILE="chroma-stack" ;;
-    esac
+    LANG_CODES=()
+    LANG_LABELS=()
+    for _cand in "$REPO_DIR/defaults/locales/en.json" "$REPO_DIR/defaults/locales"/*.json; do
+        [ -f "$_cand" ] || continue
+        _code="$(basename "$_cand" .json)"
+        _seen_flag=0
+        for _seen in "${LANG_CODES[@]}"; do
+            [ "$_seen" = "$_code" ] && _seen_flag=1 && break
+        done
+        [ "$_seen_flag" -eq 1 ] && continue
+        _lbl="$(sed -n 's/^[[:space:]]*"meta_lang_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_cand" | head -n 1)"
+        [ -z "$_lbl" ] && _lbl="$_code"
+        LANG_CODES+=("$_code")
+        LANG_LABELS+=("$_lbl")
+    done
+    if [ "${#LANG_CODES[@]}" -eq 0 ]; then
+        LANG_CODES=("en")
+        LANG_LABELS=("English (en)")
+    fi
+
+    echo -e "${C_ACC}[1/3] Interface language:${C_RST}"
+    for _i in "${!LANG_CODES[@]}"; do
+        _num=$((_i + 1))
+        if [ "$_num" -eq 1 ]; then
+            printf "  %2d) %s [default]\n" "$_num" "${LANG_LABELS[$_i]}"
+        else
+            printf "  %2d) %s\n" "$_num" "${LANG_LABELS[$_i]}"
+        fi
+    done
+    read -rp "Select [1-${#LANG_CODES[@]}]: " lang_choice
+    lang_choice="${lang_choice:-1}"
+    if [[ "$lang_choice" =~ ^[0-9]+$ ]] && [ "$lang_choice" -ge 1 ] && [ "$lang_choice" -le "${#LANG_CODES[@]}" ]; then
+        CHOSEN_LANG="${LANG_CODES[$((lang_choice - 1))]}"
+    else
+        CHOSEN_LANG="${LANG_CODES[0]}"
+    fi
 
     if [ "$FORCE_NO_AI" -eq 0 ]; then
         echo ""

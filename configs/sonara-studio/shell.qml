@@ -528,6 +528,7 @@ FloatingWindow {
                     codeEditor.setCode(d.code || "")
                     win.isDirty = false
                     win.loadErrorText = ""
+                    win.resetStageView()
                     if (d.studio && Array.isArray(d.studio.objects) && d.studio.objects.length > 0) {
                         win.compileUnderlayer()
                     } else {
@@ -567,12 +568,12 @@ FloatingWindow {
                         if (!d.safe && d.issues && d.issues.length > 0) {
                             const it0 = d.issues[0]
                             const msg0 = (typeof it0 === "object" && it0 !== null) ? (it0.msg || it0.detail || JSON.stringify(it0)) : String(it0)
-                            win.setStatus("Sandbox warning: " + msg0, true)
+                            win.setStatus(win.tr("studio_st_sandbox_warn", "Sandbox warning: {msg}", { msg: msg0 }), true)
                         } else {
                             win.setStatus(win.tr("studio_st_hot_reloaded", "Hot reloaded rev #") + win.draftRev, false)
                         }
                     } else {
-                        win.setStatus(d.error || "Draft save failed", true)
+                        win.setStatus(d.error || win.tr("studio_st_draft_failed", "Draft save failed"), true)
                     }
                 } catch (e) {
                     win.setStatus("Draft parse error: " + e, true)
@@ -582,6 +583,7 @@ FloatingWindow {
     }
 
     property string _pendingSavePayload: ""
+    property bool _applyAfterSave: false
     Process {
         id: saveProc
         stdinEnabled: true
@@ -602,7 +604,12 @@ FloatingWindow {
                         win.sandboxSafe = !!d.safe
                         win.sandboxIssues = d.issues || []
                         win.setStatus(win.tr("studio_st_saved", "Saved ") + win.currentCanvasId + "/main.qml (+ .bak)", false)
+                        if (win._applyAfterSave) {
+                            win._applyAfterSave = false
+                            win._runApplyNow()
+                        }
                     } else {
+                        win._applyAfterSave = false
                         win.setStatus(d.error || win.tr("studio_st_save_failed", "Save failed"), true)
                     }
                 } catch (e) {
@@ -643,11 +650,11 @@ FloatingWindow {
                         }
                         win.setStatus(win.tr("studio_st_renamed", "Renamed -> ") + (d.title || d.id) + " (" + d.id + ")", false)
                     } else if (actionProc.kind === "preview" && d.ok) {
-                        win.setStatus("Saved preview.png (" + win.currentCanvasId + ")", false)
+                        win.setStatus(win.tr("studio_st_preview_saved", "Saved preview.png ({id})", { id: win.currentCanvasId }), false)
                     } else if (actionProc.kind === "nvim" && d.ok) {
-                        win.setStatus("Neovim attached (" + (d.editor || "nvim") + ") — save with :w to live-reload", false)
+                        win.setStatus(win.tr("studio_st_nvim_attached", "Neovim attached ({editor}) — save with :w to live-reload", { editor: d.editor || "nvim" }), false)
                     } else if (actionProc.kind === "apply" && d.ok) {
-                        win.setStatus("Applied '" + win.currentCanvasId + "' to desktop!", false)
+                        win.setStatus(win.tr("studio_st_applied", "Applied '{id}' to desktop!", { id: win.currentCanvasId }), false)
                     } else {
                         win.setStatus(d.error || d.stderr || win.tr("studio_st_action_failed", "Action failed"), true)
                     }
@@ -674,7 +681,7 @@ FloatingWindow {
                         codeEditor.setCode(d.code)
                         win.isDirty = false
                         win.triggerHotReload(false)
-                        win.setStatus("Synced from Neovim (:w) -> rev #" + win.draftRev, false)
+                        win.setStatus(win.tr("studio_st_nvim_synced", "Synced from Neovim (:w) -> rev #{rev}", { rev: win.draftRev }), false)
                     }
                 } catch (e) {}
             }
@@ -689,15 +696,153 @@ FloatingWindow {
         actionProc.kind = "nvim"
         actionProc.command = ["python3", studioTool, "open-nvim", currentCanvasId]
         actionProc.running = true
-        setStatus("Opened Neovim for " + currentCanvasId + " (live sync on :w)", false)
+        setStatus(win.tr("studio_st_nvim_opened", "Opened Neovim for {id} (live sync on :w)", { id: currentCanvasId }), false)
     }
 
     // === СОСТОЯНИЕ ВИЗУАЛЬНОЙ «ИЗНАНКИ» (ЭТАП 3) ===
     property var studioObjects: []
     property bool hasStudioJson: false
     property int selectedObjIdx: -1
+    property var selectedIndices: []
+    onSelectedObjIdxChanged: {
+        if (selectedObjIdx < 0) {
+            if (selectedIndices && selectedIndices.length > 0) selectedIndices = []
+        } else if (!selectedIndices || selectedIndices.indexOf(selectedObjIdx) < 0) {
+            selectedIndices = [selectedObjIdx]
+        }
+    }
+
+    function activeSelectionList() {
+        const out = []
+        const seen = {}
+        const src = (selectedIndices && selectedIndices.length > 0) ? selectedIndices : (selectedObjIdx >= 0 ? [selectedObjIdx] : [])
+        for (let i = 0; i < src.length; i++) {
+            const k = Number(src[i])
+            if (k >= 0 && k < studioObjects.length && !seen[k]) {
+                seen[k] = true
+                out.push(k)
+            }
+        }
+        out.sort(function(a, b) { return a - b })
+        return out
+    }
+
+    function setSelection(indices, primaryIdx) {
+        const out = []
+        const seen = {}
+        const arr = Array.isArray(indices) ? indices : []
+        for (let i = 0; i < arr.length; i++) {
+            const k = Number(arr[i])
+            if (k >= 0 && k < studioObjects.length && !seen[k]) {
+                seen[k] = true
+                out.push(k)
+            }
+        }
+        out.sort(function(a, b) { return a - b })
+        selectedIndices = out
+        if (out.length === 0) {
+            selectedObjIdx = -1
+        } else if (primaryIdx !== undefined && primaryIdx >= 0 && out.indexOf(primaryIdx) >= 0) {
+            selectedObjIdx = primaryIdx
+        } else {
+            selectedObjIdx = out[out.length - 1]
+        }
+    }
+
+    function selectSingleObject(idx) {
+        if (idx < 0 || idx >= studioObjects.length) {
+            setSelection([], -1)
+            return
+        }
+        setSelection([idx], idx)
+    }
+
+    function toggleObjectSelection(idx) {
+        if (idx < 0 || idx >= studioObjects.length) return
+        const cur = activeSelectionList()
+        const pos = cur.indexOf(idx)
+        if (pos >= 0) {
+            cur.splice(pos, 1)
+            setSelection(cur, cur.length > 0 ? cur[cur.length - 1] : -1)
+        } else {
+            cur.push(idx)
+            setSelection(cur, idx)
+        }
+    }
+
+    function selectAllVisibleLayers() {
+        const all = []
+        for (let i = 0; i < studioObjects.length; i++) {
+            if (studioObjects[i] && studioObjects[i].visible !== false) all.push(i)
+        }
+        setSelection(all, all.length > 0 ? all[all.length - 1] : -1)
+        setStatus(win.tr("studio_st_selected_n", "Selected {n} layer(s)", { n: all.length }), false)
+    }
     property string studioScalePivot: "center"
     property string underlayerTool: "move"   // "move" | "scale" | "test"
+    property real stageZoom: 1.0
+    property real stagePanX: 0.0
+    property real stagePanY: 0.0
+    property bool spacePanHeld: false
+
+    onIsTextInputFocusedChanged: if (isTextInputFocused) spacePanHeld = false
+
+    function resetStageView() {
+        stageZoom = 1.0
+        stagePanX = 0.0
+        stagePanY = 0.0
+    }
+
+    function clampStagePan(px, py, wrapW, wrapH, effS) {
+        const bw = 1920 * effS
+        const bh = 1080 * effS
+        const maxX = Math.max(180, bw * 0.65 + wrapW * 0.35)
+        const maxY = Math.max(120, bh * 0.65 + wrapH * 0.35)
+        return [
+            Math.max(-maxX, Math.min(maxX, px)),
+            Math.max(-maxY, Math.min(maxY, py))
+        ]
+    }
+
+    function panStageBy(dx, dy, wrapW, wrapH, effS) {
+        const cl = clampStagePan(stagePanX + dx, stagePanY + dy, wrapW, wrapH, effS)
+        stagePanX = cl[0]
+        stagePanY = cl[1]
+    }
+
+    function zoomStageAt(factor, mx, my, wrapW, wrapH, fitS) {
+        const fs = Math.max(0.1, Number(fitS || 0.5))
+        const oldEff = Math.max(0.18, Math.min(4.0, fs * stageZoom))
+        const minZ = 0.18 / fs
+        const maxZ = 4.0 / fs
+        const nextZ = Math.max(minZ, Math.min(maxZ, stageZoom * factor))
+        const newEff = Math.max(0.18, Math.min(4.0, fs * nextZ))
+        if (Math.abs(newEff - oldEff) < 0.0001) return
+
+        const oldW = 1920 * oldEff
+        const oldH = 1080 * oldEff
+        const oldBoxX = (wrapW - oldW) * 0.5 + stagePanX
+        const oldBoxY = (wrapH - oldH) * 0.5 + stagePanY
+        const sx = (mx - oldBoxX) / oldEff
+        const sy = (my - oldBoxY) / oldEff
+
+        const newW = 1920 * newEff
+        const newH = 1080 * newEff
+        const rawPanX = (mx - sx * newEff) - (wrapW - newW) * 0.5
+        const rawPanY = (my - sy * newEff) - (wrapH - newH) * 0.5
+        const cl = clampStagePan(rawPanX, rawPanY, wrapW, wrapH, newEff)
+
+        stageZoom = nextZ
+        stagePanX = cl[0]
+        stagePanY = cl[1]
+    }
+
+    function setStageReal100(wrapW, wrapH, fitS) {
+        const fs = Math.max(0.1, Number(fitS || 0.5))
+        stageZoom = Math.max(0.18 / fs, Math.min(4.0 / fs, 1.0 / fs))
+        stagePanX = 0.0
+        stagePanY = 0.0
+    }
     property bool hotkeysModalOpen: false
     property string _pendingCompilePayload: ""
 
@@ -813,11 +958,11 @@ FloatingWindow {
                     if (Array.isArray(d.assets)) win.canvasAssets = d.assets
                     if (d.ok && d.imported && win._pendingAssetLayerIdx >= 0 && win._pendingAssetLayerIdx < win.studioObjects.length) {
                         win.assignAssetToLayer(win._pendingAssetLayerIdx, d.imported.rel, d.imported.name)
-                        win.setStatus("Imported asset: " + d.imported.name, false)
+                        win.setStatus(win.tr("studio_st_imported_asset", "Imported asset: {name}", { name: d.imported.name }), false)
                     } else if (d.ok && d.generated) {
-                        win.setStatus("Generated WAV: " + d.generated.name, false)
+                        win.setStatus(win.tr("studio_st_generated_wav", "Generated WAV: {name}", { name: d.generated.name }), false)
                     } else if (!d.ok && !d.canceled && d.error) {
-                        win.setStatus("Asset error: " + d.error, true)
+                        win.setStatus(win.tr("studio_st_asset_err", "Asset error: {err}", { err: d.error }), true)
                     }
                     win._pendingAssetLayerIdx = -1
                 } catch (e) {
@@ -871,7 +1016,7 @@ FloatingWindow {
         if (selectedObjIdx >= studioObjects.length) selectedObjIdx = studioObjects.length - 1
         _skipUndoRecord = false
         compileDebounce.restart()
-        setStatus("Undo (" + undoStack.length + " left)", false)
+        setStatus(win.tr("studio_st_undo_left", "Undo ({n} left)", { n: undoStack.length }), false)
     }
 
     function studioRedo() {
@@ -889,73 +1034,143 @@ FloatingWindow {
         if (selectedObjIdx >= studioObjects.length) selectedObjIdx = studioObjects.length - 1
         _skipUndoRecord = false
         compileDebounce.restart()
-        setStatus("Redo (" + redoStack.length + " left)", false)
+        setStatus(win.tr("studio_st_redo_left", "Redo ({n} left)", { n: redoStack.length }), false)
     }
 
     function copySelectedLayer() {
-        if (selectedObjIdx < 0 || selectedObjIdx >= studioObjects.length) return
-        studioClipboard = deepCloneObjects(studioObjects[selectedObjIdx])
-        setStatus("Copied: " + (studioClipboard.name || studioClipboard.type), false)
+        const sel = activeSelectionList()
+        if (sel.length === 0) return
+        if (sel.length === 1) {
+            studioClipboard = deepCloneObjects(studioObjects[sel[0]])
+            setStatus(win.tr("studio_st_copied_one", "Copied: {name}", { name: studioClipboard.name || studioClipboard.type }), false)
+        } else {
+            studioClipboard = { _multi: true, items: sel.map(i => deepCloneObjects(studioObjects[i])) }
+            setStatus(win.tr("studio_st_copied_n", "Copied {n} layers", { n: sel.length }), false)
+        }
     }
 
     function pasteLayerFromClipboard() {
         if (!studioClipboard) { setStatus(win.tr("studio_st_clipboard_empty", "Clipboard is empty (Ctrl+C first)"), false); return }
         pushUndoSnapshot()
-        const clone = deepCloneObjects(studioClipboard)
-        clone.id = (clone.type || "obj") + "_" + Date.now()
-        clone.name = String(clone.name || clone.type || "Layer").replace(/\s+Copy(\s+\d+)?$/, "") + " Copy"
-        clone.x = Math.min(1860, Math.round(Number(clone.x || 960) + 28))
-        clone.y = Math.min(1020, Math.round(Number(clone.y || 540) + 28))
         const next = studioObjects.slice(0)
+        const now = Date.now()
+        if (studioClipboard._multi && Array.isArray(studioClipboard.items)) {
+            const newIdxs = []
+            for (let k = 0; k < studioClipboard.items.length; k++) {
+                const clone = deepCloneObjects(studioClipboard.items[k])
+                clone.id = (clone.type || "obj") + "_" + now + "_" + k
+                clone.name = String(clone.name || clone.type || "Layer").replace(/\s+Copy(\s+\d+)?$/, "") + " Copy"
+                clone.x = Math.min(canvasW - 40, Math.round(Number(clone.x || canvasW * 0.5) + 28))
+                clone.y = Math.min(canvasH - 40, Math.round(Number(clone.y || canvasH * 0.5) + 28))
+                next.push(clone)
+                newIdxs.push(next.length - 1)
+            }
+            studioObjects = next
+            setSelection(newIdxs, newIdxs.length > 0 ? newIdxs[newIdxs.length - 1] : -1)
+            compileDebounce.restart()
+            setStatus(win.tr("studio_st_pasted_n", "Pasted {n} layers", { n: newIdxs.length }), false)
+            return
+        }
+        const clone = deepCloneObjects(studioClipboard)
+        clone.id = (clone.type || "obj") + "_" + now
+        clone.name = String(clone.name || clone.type || "Layer").replace(/\s+Copy(\s+\d+)?$/, "") + " Copy"
+        clone.x = Math.min(canvasW - 40, Math.round(Number(clone.x || canvasW * 0.5) + 28))
+        clone.y = Math.min(canvasH - 40, Math.round(Number(clone.y || canvasH * 0.5) + 28))
         next.push(clone)
         studioObjects = next
-        selectedObjIdx = next.length - 1
+        selectSingleObject(next.length - 1)
         compileDebounce.restart()
-        setStatus("Pasted: " + clone.name, false)
+        setStatus(win.tr("studio_st_pasted_one", "Pasted: {name}", { name: clone.name }), false)
     }
 
     function duplicateSelectedLayer() {
-        if (selectedObjIdx < 0 || selectedObjIdx >= studioObjects.length) return
-        studioClipboard = deepCloneObjects(studioObjects[selectedObjIdx])
+        const sel = activeSelectionList()
+        if (sel.length === 0) return
+        if (sel.length === 1) studioClipboard = deepCloneObjects(studioObjects[sel[0]])
+        else studioClipboard = { _multi: true, items: sel.map(i => deepCloneObjects(studioObjects[i])) }
         pasteLayerFromClipboard()
     }
 
     function deleteSelectedLayer() {
-        if (selectedObjIdx < 0 || selectedObjIdx >= studioObjects.length) return
-        const nm = studioObjects[selectedObjIdx].name || studioObjects[selectedObjIdx].type
+        const sel = activeSelectionList()
+        if (sel.length === 0) return
         pushUndoSnapshot()
-        removeStudioObject(selectedObjIdx)
-        setStatus("Deleted: " + nm + " (Ctrl+Z to undo)", false)
+        if (sel.length === 1) {
+            const nm = studioObjects[sel[0]].name || studioObjects[sel[0]].type
+            removeStudioObject(sel[0])
+            setStatus(win.tr("studio_st_deleted_one", "Deleted: {name} (Ctrl+Z to undo)", { name: nm }), false)
+            return
+        }
+        const next = studioObjects.slice(0)
+        for (let k = sel.length - 1; k >= 0; k--) next.splice(sel[k], 1)
+        studioObjects = next
+        const fallback = next.length > 0 ? Math.min(sel[0], next.length - 1) : -1
+        setSelection(fallback >= 0 ? [fallback] : [], fallback)
+        compileUnderlayer()
+        setStatus(win.tr("studio_st_deleted_n", "Deleted {n} layers (Ctrl+Z to undo)", { n: sel.length }), false)
     }
 
     function nudgeSelectedLayer(dx, dy) {
-        if (selectedObjIdx < 0 || selectedObjIdx >= studioObjects.length) return
-        const o = studioObjects[selectedObjIdx]
-        const nx = Math.max(20, Math.min(1900, Math.round(Number(o.x || 960) + dx)))
-        const ny = Math.max(20, Math.min(1060, Math.round(Number(o.y || 540) + dy)))
-        patchStudioTransform(selectedObjIdx, nx, ny, -1, -1, -1)
+        const sel = activeSelectionList()
+        if (sel.length === 0) return
+        const updates = []
+        for (let k = 0; k < sel.length; k++) {
+            const i = sel[k]
+            const o = studioObjects[i]
+            if (!o) continue
+            updates.push({
+                idx: i,
+                x: Math.max(20, Math.min(canvasW - 20, Math.round(Number(o.x || canvasW * 0.5) + dx))),
+                y: Math.max(20, Math.min(canvasH - 20, Math.round(Number(o.y || canvasH * 0.5) + dy)))
+            })
+        }
+        patchStudioBatchTransform(updates)
     }
 
     function toggleSelectedVisibility() {
-        if (selectedObjIdx < 0 || selectedObjIdx >= studioObjects.length) return
+        const sel = activeSelectionList()
+        if (sel.length === 0) return
         pushUndoSnapshot()
-        const curVis = studioObjects[selectedObjIdx].visible !== false
-        patchStudioObject(selectedObjIdx, "visible", !curVis, true)
-        setStatus((curVis ? "Hidden: " : "Shown: ") + (studioObjects[selectedObjIdx].name || "Layer"), false)
+        let anyVis = false
+        for (let k = 0; k < sel.length; k++) {
+            if (studioObjects[sel[k]] && studioObjects[sel[k]].visible !== false) { anyVis = true; break }
+        }
+        const next = studioObjects.slice(0)
+        for (let k = 0; k < sel.length; k++) {
+            const copy = Object.assign({}, next[sel[k]])
+            copy.visible = !anyVis
+            next[sel[k]] = copy
+        }
+        studioObjects = next
+        compileDebounce.restart()
+        setStatus(win.tr(anyVis ? "studio_st_hidden" : "studio_st_shown", (anyVis ? "Hidden: {target}" : "Shown: {target}"), { target: sel.length === 1 ? (studioObjects[sel[0]].name || "Layer") : win.tr("studio_st_n_layers", "{n} layers", { n: sel.length }) }), false)
     }
 
     function reorderSelectedLayer(delta) {
-        if (selectedObjIdx < 0 || selectedObjIdx >= studioObjects.length) return
-        const ni = selectedObjIdx + delta
-        if (ni < 0 || ni >= studioObjects.length) return
+        const sel = activeSelectionList()
+        if (sel.length === 0) return
+        if (delta < 0 && sel[0] <= 0) return
+        if (delta > 0 && sel[sel.length - 1] >= studioObjects.length - 1) return
         pushUndoSnapshot()
         const next = studioObjects.slice(0)
-        const item = next.splice(selectedObjIdx, 1)[0]
-        next.splice(ni, 0, item)
+        const newSel = []
+        if (delta < 0) {
+            for (let k = 0; k < sel.length; k++) {
+                const i = sel[k]
+                const tmp = next[i - 1]; next[i - 1] = next[i]; next[i] = tmp
+                newSel.push(i - 1)
+            }
+        } else {
+            for (let k = sel.length - 1; k >= 0; k--) {
+                const i = sel[k]
+                const tmp = next[i + 1]; next[i + 1] = next[i]; next[i] = tmp
+                newSel.push(i + 1)
+            }
+        }
         studioObjects = next
-        selectedObjIdx = ni
+        setSelection(newSel, selectedObjIdx + delta)
         compileDebounce.restart()
-        setStatus("Layer Z-order -> #" + (ni + 1), false)
+        setStatus(win.tr("studio_st_order_shifted", "Layer order shifted ({n})", { n: sel.length }), false)
     }
 
     property int _lastSoundSeq: 0
@@ -985,7 +1200,7 @@ FloatingWindow {
         if (mode !== "move" && mode !== "scale" && mode !== "test") return
         underlayerTool = mode
         const names = { move: "Move & Path (V)", scale: "Scale X/Y/Center (S)", test: "Interact Test — onClick/onCursor (T)" }
-        setStatus("Tool: " + names[mode], false)
+        setStatus(win.tr("studio_st_tool", "Tool: {name}", { name: names[mode] }), false)
     }
 
     function handleUnderlayerTestHover(sx, sy, active) {
@@ -1012,25 +1227,34 @@ FloatingWindow {
     Shortcut { sequence: "V"; enabled: win.objectHotkeysEnabled; onActivated: win.setUnderlayerTool("move") }
     Shortcut { sequence: "S"; enabled: win.objectHotkeysEnabled; onActivated: win.setUnderlayerTool("scale") }
     Shortcut { sequence: "T"; enabled: win.objectHotkeysEnabled; onActivated: win.setUnderlayerTool("test") }
+    Shortcut { sequence: "Ctrl+="; enabled: !win.isTextInputFocused && (win.viewMode === "underlayer" || win.viewMode === "stage"); onActivated: win.zoomStageAt(1.2, stageViewportWrap.width * 0.5, stageViewportWrap.height * 0.5, stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
+    Shortcut { sequence: "Ctrl++"; enabled: !win.isTextInputFocused && (win.viewMode === "underlayer" || win.viewMode === "stage"); onActivated: win.zoomStageAt(1.2, stageViewportWrap.width * 0.5, stageViewportWrap.height * 0.5, stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
+    Shortcut { sequence: "Ctrl+-"; enabled: !win.isTextInputFocused && (win.viewMode === "underlayer" || win.viewMode === "stage"); onActivated: win.zoomStageAt(1.0 / 1.2, stageViewportWrap.width * 0.5, stageViewportWrap.height * 0.5, stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
+    Shortcut { sequence: "Ctrl+0"; enabled: !win.isTextInputFocused && (win.viewMode === "underlayer" || win.viewMode === "stage"); onActivated: win.resetStageView() }
+    Shortcut { sequence: "Ctrl+1"; enabled: !win.isTextInputFocused && (win.viewMode === "underlayer" || win.viewMode === "stage"); onActivated: win.setStageReal100(stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
     Shortcut {
         sequence: "P"
         enabled: win.objectHotkeysEnabled
         onActivated: {
             win.studioScalePivot = (win.studioScalePivot === "center" ? "edge" : "center")
-            win.setStatus("Scale Pivot: " + (win.studioScalePivot === "center" ? "⊕ Center" : "◰ Edge"), false)
+            win.setStatus(win.tr("studio_st_pivot", "Scale Pivot: {mode}", { mode: win.studioScalePivot === "center" ? ("⊕ " + win.tr("studio_ul_pivot_center", "Center")) : ("◰ " + win.tr("studio_ul_pivot_edge", "Edge")) }), false)
         }
     }
     Shortcut {
         sequence: "0"
         enabled: win.objectHotkeysEnabled && win.selectedObjIdx >= 0
         onActivated: {
-            win.patchStudioTransform(win.selectedObjIdx, -1, -1, -1, 1.0, 1.0)
+            const sel = win.activeSelectionList()
+            if (sel.length === 0) return
+            win.pushUndoSnapshot()
+            win.patchStudioBatchTransform(sel.map(i => ({ idx: i, scaleX: 1.0, scaleY: 1.0 })))
             win.setStatus(win.tr("studio_st_scale_reset", "Scale reset to 1:1"), false)
         }
     }
     Shortcut { sequence: "F1"; enabled: !win.isTextInputFocused; onActivated: win.hotkeysModalOpen = !win.hotkeysModalOpen }
     Shortcut { sequence: "?"; enabled: !win.isTextInputFocused; onActivated: win.hotkeysModalOpen = !win.hotkeysModalOpen }
 
+    Shortcut { sequence: "Ctrl+A"; enabled: win.objectHotkeysEnabled; onActivated: win.selectAllVisibleLayers() }
     Shortcut { sequence: "Ctrl+C"; enabled: win.objectHotkeysEnabled; onActivated: win.copySelectedLayer() }
     Shortcut { sequence: "Ctrl+V"; enabled: win.objectHotkeysEnabled; onActivated: win.pasteLayerFromClipboard() }
     Shortcut { sequence: "Ctrl+D"; enabled: win.objectHotkeysEnabled; onActivated: win.duplicateSelectedLayer() }
@@ -1231,7 +1455,7 @@ FloatingWindow {
             }
             studioObjects = next
         }
-        setStatus("Grid: (0, 0) center · %H · " + (m === "math" ? "Y↑ Math" : "Y↓ Screen"), false)
+        setStatus(win.tr("studio_st_grid", "Grid: (0, 0) center · %H · {mode}", { mode: m === "math" ? win.tr("studio_ul_ymode_math", "Y↑ Math") : win.tr("studio_ul_ymode_screen", "Y↓ Screen") }), false)
         compileUnderlayer()
     }
 
@@ -1266,6 +1490,7 @@ FloatingWindow {
             strokeWidth: 4,
             cornerRadius: 0.18,
             opacity: 0.85,
+            lifeTime: -1,
             colorMode: "accent",
             color: kind === "hitbox" ? "#22d3ee" : "#d8a6ff",
             hbTag: kind === "hitbox" ? hbTagDef : "",
@@ -1323,6 +1548,28 @@ FloatingWindow {
         next[idx] = copy
         studioObjects = next
         compileDebounce.restart()
+    }
+
+    function patchStudioBatchTransform(updates) {
+        if (!Array.isArray(updates) || updates.length === 0) return
+        const next = studioObjects.slice(0)
+        let changed = false
+        for (let k = 0; k < updates.length; k++) {
+            const u = updates[k]
+            if (!u || u.idx === undefined || u.idx < 0 || u.idx >= next.length) continue
+            const copy = Object.assign({}, next[u.idx])
+            if (u.x !== undefined && u.x >= 0) copy.x = Math.round(u.x)
+            if (u.y !== undefined && u.y >= 0) copy.y = Math.round(u.y)
+            if (u.size !== undefined && u.size > 0) copy.size = Math.round(u.size)
+            if (u.scaleX !== undefined && u.scaleX > 0) copy.scaleX = Number(Number(u.scaleX).toFixed(2))
+            if (u.scaleY !== undefined && u.scaleY > 0) copy.scaleY = Number(Number(u.scaleY).toFixed(2))
+            next[u.idx] = copy
+            changed = true
+        }
+        if (changed) {
+            studioObjects = next
+            compileDebounce.restart()
+        }
     }
 
     function patchStudioObject(idx, prop, val, autoCompile) {
@@ -1542,7 +1789,7 @@ FloatingWindow {
                         if (d.dslWarnings && d.dslWarnings.length > 0) {
                             win.setStatus("⚠ DSL: " + d.dslWarnings[0], true)
                         } else {
-                            win.setStatus("Underlayer compiled -> rev #" + win.draftRev + " (Ctrl+S to save)", false)
+                            win.setStatus(win.tr("studio_st_compiled", "Underlayer compiled -> rev #{rev} (Ctrl+S to save)", { rev: win.draftRev }), false)
                         }
                     } else {
                         win.setStatus(d.error || win.tr("studio_st_compile_failed", "Compile failed"), true)
@@ -1715,13 +1962,13 @@ FloatingWindow {
                     win.aiBusy = false
                     if (!d.ok) {
                         win.aiLogText = "⚠ " + (d.error || "AI assist failed")
-                        win.setStatus("AI error: " + (d.error || "failed"), true)
+                        win.setStatus(win.tr("studio_st_ai_err", "AI error: {err}", { err: d.error || "failed" }), true)
                         return
                     }
                     if (d.mode === "guide") {
                         win.aiLogText = String(d.reply || "")
                         win.aiSuggestedActions = Array.isArray(d.actions) ? d.actions : []
-                        win.setStatus("Guide reply (" + (d.provider || "built-in") + ")", false)
+                        win.setStatus(win.tr("studio_st_ai_guide_reply", "Guide reply ({provider})", { provider: d.provider || "built-in" }), false)
                         return
                     }
                     if (d.mode === "preset" && Array.isArray(d.objects)) {
@@ -1747,7 +1994,7 @@ FloatingWindow {
                         ]
                         win.aiLogText = "✓ Preset (" + (d.provider || "AI") + "): " + String(d.summary || "")
                             + "\n• Layers: " + d.objects.length + (d.dslWarnings && d.dslWarnings.length > 0 ? ("\n⚠ " + d.dslWarnings.join("; ")) : "\n✓ Compiled & loaded into Underlayer (Ctrl+Z to undo)")
-                        win.setStatus("AI Preset loaded (" + d.objects.length + " layers)", false)
+                        win.setStatus(win.tr("studio_st_ai_preset_loaded", "AI Preset loaded ({n} layers)", { n: d.objects.length }), false)
                     }
                 } catch (e) {
                     win.aiBusy = false
@@ -1817,7 +2064,7 @@ FloatingWindow {
                     if (!d.ok) {
                         win._aiTriggeredLoad = false
                         win.aiLogText = "⚠ " + (d.error || "AI build failed")
-                        win.setStatus("AI error: " + (d.error || "failed"), true)
+                        win.setStatus(win.tr("studio_st_ai_err", "AI error: {err}", { err: d.error || "failed" }), true)
                         return
                     }
                     win.sandboxSafe = !!d.safe
@@ -1836,7 +2083,7 @@ FloatingWindow {
                         autoFixTimer.pendingReason = "Sandbox violation: " + ((d.issues && d.issues.length > 0) ? d.issues.join("; ") : "forbidden import")
                         autoFixTimer.restart()
                     } else if (d.safe) {
-                        win.setStatus("AI built rev #" + win.draftRev + " via " + (d.provider || "AI"), false)
+                        win.setStatus(win.tr("studio_st_ai_built", "AI built rev #{rev} via {provider}", { rev: win.draftRev, provider: d.provider || "AI" }), false)
                     }
                 } catch (e) {
                     win.aiBusy = false
@@ -1886,7 +2133,7 @@ FloatingWindow {
         aiSelectedProvider = provider || aiSelectedProvider || "auto"
         aiBusy = true
         aiLogText = "󰁨 Auto-Fix attempt " + aiFixAttempt + "/" + aiMaxFixAttempts + ":\n" + err.slice(0, 180)
-        setStatus("AI Auto-Fix " + aiFixAttempt + "/" + aiMaxFixAttempts + "...", false)
+        setStatus(win.tr("studio_st_ai_autofix", "AI Auto-Fix {cur}/{max}...", { cur: aiFixAttempt, max: aiMaxFixAttempts }), false)
         draftRev += 1
         if (aiBuildProc.running) aiBuildProc.running = false
         _pendingAiPayload = JSON.stringify({
@@ -1938,10 +2185,10 @@ FloatingWindow {
                         exportModalRef.resultZip = d.zipPath || ""
                         exportModalRef.resultSha = d.sha256 || ""
                         exportModalRef.resultInfo = "Files: " + ((d.files || []).join(", ")) + " (" + (d.sizeKB || 0) + " KB)"
-                        win.setStatus("Exported Workshop package: " + (d.zipPath || ""), false)
+                        win.setStatus(win.tr("studio_st_exported", "Exported Workshop package: {path}", { path: d.zipPath || "" }), false)
                     } else {
                         exportModalRef.resultError = d.error || "Export failed"
-                        win.setStatus("Export failed: " + (d.error || ""), true)
+                        win.setStatus(win.tr("studio_st_export_failed", "Export failed: {err}", { err: d.error || "" }), true)
                     }
                 } catch (e) {
                     win.exportBusy = false
@@ -2023,18 +2270,23 @@ FloatingWindow {
                 actionProc.command = ["python3", studioTool, "save-preview", win.currentCanvasId, tmpPng]
                 actionProc.running = true
             } else {
-                win.setStatus("grabToImage() failed", true)
+                win.setStatus(win.tr("studio_st_grab_failed", "Failed to capture preview image"), true)
             }
         }, Qt.size(640, 360))
     }
 
-    function applyToDesktop() {
+    function _runApplyNow() {
         if (!currentCanvasId) return
-        if (isDirty) saveCurrentCanvas()
         if (actionProc.running) actionProc.running = false
         actionProc.kind = "apply"
         actionProc.command = ["python3", studioTool, "apply", currentCanvasId]
         actionProc.running = true
+    }
+
+    function applyToDesktop() {
+        if (!currentCanvasId) return
+        _applyAfterSave = true
+        if (!saveProc.running) saveCurrentCanvas()
     }
 
     // =========================================================================
@@ -2597,6 +2849,7 @@ FloatingWindow {
                             onSetCoordYModeRequested: md => win.setCoordYMode(md)
                             onSetPosRequested: (idx, xPx, yPx) => { win.patchStudioObject(idx, "x", Math.round(xPx), false); win.patchStudioObject(idx, "y", Math.round(yPx), true) }
                             selectedIdx: win.selectedObjIdx
+                            selectedIndices: win.selectedIndices
                             accent: win.accent
                             accentDim: win.accentDim
                             dim: win.dim
@@ -2605,7 +2858,8 @@ FloatingWindow {
                             borderColor: win.cardBorderColor
                             cardBg: win.cardBgColor
                             onAddObject: kind => win.addStudioObject(kind)
-                            onSelectObject: idx => win.selectedObjIdx = idx
+                            onSelectObject: idx => win.selectSingleObject(idx)
+                            onToggleSelectObject: idx => win.toggleObjectSelection(idx)
                             onRemoveObject: idx => win.removeStudioObject(idx)
                             onReorderObject: (idx, delta) => win.moveStudioObject(idx, delta)
                             onUpdateObjectProp: (idx, prop, val) => win.patchStudioObject(idx, prop, val, true)
@@ -2703,10 +2957,36 @@ FloatingWindow {
                                     onClicked: win.resetSceneTime()
                                 }
                                 Text {
-                                    text: "1920×1080 · " + Math.round(viewportHost.fitScale * 100) + "% · " + win.simProfile
+                                    text: "1920×1080 · " + Math.round(viewportHost.fitScale * win.stageZoom * 100) + "% · " + win.simProfile
                                     color: win.dim
                                     font.family: "JetBrainsMono Nerd Font"
                                     font.pixelSize: 10
+                                }
+                                RowLayout {
+                                    id: stageZoomControls
+                                    spacing: 3
+                                    readonly property bool isTransformed: Math.abs(win.stageZoom - 1.0) > 0.01 || Math.abs(win.stagePanX) > 1 || Math.abs(win.stagePanY) > 1
+                                    Rectangle {
+                                        implicitWidth: 20; implicitHeight: 20; radius: win.ctrlRadius
+                                        color: zOutMa.containsMouse ? "#28ffffff" : "#14ffffff"
+                                        border.width: 1; border.color: win.cardBorderColor
+                                        Text { anchors.centerIn: parent; text: "−"; color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true }
+                                        MouseArea { id: zOutMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.zoomStageAt(1.0 / 1.2, stageViewportWrap.width * 0.5, stageViewportWrap.height * 0.5, stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
+                                    }
+                                    Rectangle {
+                                        implicitWidth: Math.max(34, zFitLbl.implicitWidth + 10); implicitHeight: 20; radius: win.ctrlRadius
+                                        color: stageZoomControls.isTransformed ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.24) : (zFitMa.containsMouse ? "#28ffffff" : "#14ffffff")
+                                        border.width: 1; border.color: stageZoomControls.isTransformed ? win.accent : win.cardBorderColor
+                                        Text { id: zFitLbl; anchors.centerIn: parent; text: stageZoomControls.isTransformed ? "Fit" : "1:1"; color: stageZoomControls.isTransformed ? win.textMain : win.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; font.bold: stageZoomControls.isTransformed }
+                                        MouseArea { id: zFitMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (stageZoomControls.isTransformed) win.resetStageView(); else win.setStageReal100(stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
+                                    }
+                                    Rectangle {
+                                        implicitWidth: 20; implicitHeight: 20; radius: win.ctrlRadius
+                                        color: zInMa.containsMouse ? "#28ffffff" : "#14ffffff"
+                                        border.width: 1; border.color: win.cardBorderColor
+                                        Text { anchors.centerIn: parent; text: "+"; color: win.textMain; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true }
+                                        MouseArea { id: zInMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.zoomStageAt(1.2, stageViewportWrap.width * 0.5, stageViewportWrap.height * 0.5, stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale) }
+                                    }
                                 }
                                 Text {
                                     visible: win.simCursorActive
@@ -2816,14 +3096,54 @@ FloatingWindow {
                             }
 
                             Item {
+                                id: stageViewportWrap
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
+                                clip: true
+                                readonly property real effScale: Math.max(0.18, Math.min(4.0, viewportHost.fitScale * win.stageZoom))
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Space && !event.isAutoRepeat && !win.isTextInputFocused) {
+                                        win.spacePanHeld = true
+                                        event.accepted = true
+                                    }
+                                }
+                                Keys.onReleased: event => {
+                                    if (event.key === Qt.Key_Space && !event.isAutoRepeat) {
+                                        win.spacePanHeld = false
+                                        event.accepted = true
+                                    }
+                                }
+                                WheelHandler {
+                                    id: stageWheelHandler
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: event => {
+                                        const dy = event.angleDelta.y
+                                        const dx = event.angleDelta.x
+                                        if (dy === 0 && dx === 0) return
+                                        if (event.modifiers & Qt.ShiftModifier) {
+                                            win.panStageBy((dx !== 0 ? dx : dy) * 0.45, 0, stageViewportWrap.width, stageViewportWrap.height, stageViewportWrap.effScale)
+                                            event.accepted = true
+                                            return
+                                        }
+                                        if (event.modifiers & Qt.AltModifier) {
+                                            win.panStageBy(0, dy * 0.45, stageViewportWrap.width, stageViewportWrap.height, stageViewportWrap.effScale)
+                                            event.accepted = true
+                                            return
+                                        }
+                                        const factor = Math.pow(1.16, dy / 120.0)
+                                        const mx = (stageWheelHandler.point && stageWheelHandler.point.position) ? stageWheelHandler.point.position.x : (stageViewportWrap.width * 0.5)
+                                        const my = (stageWheelHandler.point && stageWheelHandler.point.position) ? stageWheelHandler.point.position.y : (stageViewportWrap.height * 0.5)
+                                        win.zoomStageAt(factor, mx, my, stageViewportWrap.width, stageViewportWrap.height, viewportHost.fitScale)
+                                        event.accepted = true
+                                    }
+                                }
 
                                 Rectangle {
                                     id: stageBox
-                                    width: Math.max(160, Math.round(1920 * viewportHost.fitScale))
-                                    height: Math.max(90, Math.round(1080 * viewportHost.fitScale))
-                                    anchors.centerIn: parent
+                                    width: Math.max(160, Math.round(1920 * stageViewportWrap.effScale))
+                                    height: Math.max(90, Math.round(1080 * stageViewportWrap.effScale))
+                                    x: Math.round((stageViewportWrap.width - width) * 0.5 + win.stagePanX)
+                                    y: Math.round((stageViewportWrap.height - height) * 0.5 + win.stagePanY)
                                     color: "#0c0e16"
                                     border.width: 1.5
                                     border.color: win.viewMode === "underlayer" ? win.accent : "#38ffffff"
@@ -2854,7 +3174,7 @@ FloatingWindow {
                                                 y: index === 0 ? win.simWin1Y : win.simWin2Y
                                                 width: index === 0 ? win.simWin1W : win.simWin2W
                                                 height: index === 0 ? win.simWin1H : win.simWin2H
-                                                z: 30 + index
+                                                z: 95 + index
                                                 radius: 16
                                                 color: "#cc10131e"
                                                 border.width: 2.5
@@ -2882,12 +3202,16 @@ FloatingWindow {
                                                 MouseArea {
                                                     anchors.fill: parent
                                                     cursorShape: Qt.OpenHandCursor
+                                                    acceptedButtons: Qt.LeftButton
+                                                    hoverEnabled: true
+                                                    preventStealing: true
                                                     property real grabX: 0
                                                     property real grabY: 0
                                                     onPressed: mouse => {
                                                         grabX = mouse.x
                                                         grabY = mouse.y
                                                         cursorShape = Qt.ClosedHandCursor
+                                                        mouse.accepted = true
                                                     }
                                                     onPositionChanged: mouse => {
                                                         if (!pressed) return
@@ -2959,6 +3283,7 @@ FloatingWindow {
                                             visible: win.viewMode === "underlayer"
                                             objects: win.studioObjects
                                             selectedIdx: win.selectedObjIdx
+                                            selectedIndices: win.selectedIndices
                                             accent: win.accent
                                             pulseBars: win.traceBarsPulse
                                             pulseCursor: win.traceCursorPulse
@@ -2967,7 +3292,11 @@ FloatingWindow {
                                             pulseWorld: win.traceWorldPulse
                                             animTime: win.simTime
                                             sceneTime: win.liveSceneTime
-                                            onSelectObject: idx => win.selectedObjIdx = idx
+                                            onSelectObject: idx => win.selectSingleObject(idx)
+                                            onToggleSelectObject: idx => win.toggleObjectSelection(idx)
+                                            onSetSelection: (arr, prim) => win.setSelection(arr, prim)
+                                            onBatchTransformObjects: updates => win.patchStudioBatchTransform(updates)
+                                            onBeginEdit: win.pushUndoSnapshot()
                                             onMoveObject: (idx, nx, ny) => {
                                                 win.patchStudioObject(idx, "x", nx, false)
                                                 win.patchStudioObject(idx, "y", ny, true)
@@ -3157,6 +3486,37 @@ FloatingWindow {
                                                 }
                                             }
                                         }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: stagePanOverlay
+                                    anchors.fill: parent
+                                    z: 120
+                                    acceptedButtons: win.spacePanHeld ? (Qt.LeftButton | Qt.RightButton) : Qt.RightButton
+                                    propagateComposedEvents: true
+                                    hoverEnabled: win.spacePanHeld
+                                    cursorShape: pressed ? Qt.ClosedHandCursor : (win.spacePanHeld ? Qt.OpenHandCursor : Qt.ArrowCursor)
+                                    property real lastX: 0
+                                    property real lastY: 0
+                                    onPressed: m => {
+                                        if (m.button === Qt.RightButton) {
+                                            if (win.viewMode === "underlayer" && win.underlayerTool === "test") {
+                                                m.accepted = false
+                                                return
+                                            }
+                                        }
+                                        lastX = m.x
+                                        lastY = m.y
+                                        m.accepted = true
+                                    }
+                                    onPositionChanged: m => {
+                                        if (!pressed) return
+                                        const dx = m.x - lastX
+                                        const dy = m.y - lastY
+                                        lastX = m.x
+                                        lastY = m.y
+                                        win.panStageBy(dx, dy, stageViewportWrap.width, stageViewportWrap.height, stageViewportWrap.effScale)
                                     }
                                 }
                             }

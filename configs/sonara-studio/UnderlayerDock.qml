@@ -8,6 +8,11 @@ Item {
     property var objects: []
     property var canvasAssets: []
     property int selectedIdx: -1
+    property var selectedIndices: []
+    function isIdxSelected(idx) {
+        if (selectedIndices && selectedIndices.length > 0) return selectedIndices.indexOf(idx) >= 0
+        return idx === selectedIdx
+    }
     property string activeTrigger: "onBeat"
     property string scalePivot: "center"
     property bool colorPickerOpen: false
@@ -41,6 +46,7 @@ Item {
 
     signal addObject(string kind)
     signal selectObject(int idx)
+    signal toggleSelectObject(int idx)
     signal removeObject(int idx)
     signal reorderObject(int idx, int delta)
     signal updateObjectProp(int idx, string prop, var val)
@@ -92,14 +98,18 @@ Item {
     readonly property var apiDocs: [
         // --- Потоки / Корутины (std::this_thread) ---
         { name: "sleep_for", cat: "thread", trig: "any", clickOnly: false, sig: "sleep_for(time, s | ms | m)", example: "sleep_for(2, s);", desc: tr("studio_api_sleep_for", "Pauses this layer's thread for the given duration (like std::this_thread::sleep_for). Background animations (orbit, follow_path) keep running."), def: "_th.wakeT = t + sec;\n_th.pc = nextStep; break;" },
-        { name: "sleep_until", cat: "thread", trig: "any", clickOnly: false, sig: 'sleep_until(sec, s)  |  sleep_until("HH:MM:SS")', example: "sleep_until(10, s);", desc: tr("studio_api_sleep_until", "Pauses the layer thread until a specific scene timer second or system clock time (like std::this_thread::sleep_until)."), def: "if (root.t < targetSec) break;\n// или Qt.formatTime(...) < \"12:00:00\"" },
+        { name: "sleep_until", cat: "thread", trig: "any", clickOnly: false, sig: 'sleep_until(sec, s)  |  sleep_until("HH:MM:SS")', example: "sleep_until(10, s);", desc: tr("studio_api_sleep_until", "Pauses the layer thread until a specific scene timer second or system clock time (like std::this_thread::sleep_until)."), def: "if (root.t < targetSec) break;\n// or Qt.formatTime(...) < \"12:00:00\"" },
         { name: "wait_until", cat: "thread", trig: "any", clickOnly: false, sig: "wait_until(anim_done | clicked | bass > 0.6)", example: "wait_until(anim_done);", desc: tr("studio_api_wait_until", "Waits until a condition becomes true: anim_done (path/sound end), clicked, bass > 0.6, cursor_active, has_windows."), def: "if (!(cond)) break;\n_th.pc = nextStep; continue;" },
         { name: "loop", cat: "thread", trig: "any", clickOnly: false, sig: "loop(N) { ... }  |  loop() { ... }", example: "loop(5) {\n    set_color(#38bdf8);\n    sleep_for(500, ms);\n    set_color(#f472b6);\n    sleep_for(500, ms);\n}", desc: tr("studio_api_loop", "Repeats ONLY the enclosed { ... } block N times (or infinitely), then continues after }. Without loop, a thread runs once."), def: "_th.lc[id] = 0; ... if (++_th.lc[id] < N) goto bodyStart;" },
-        { name: "on", cat: "thread", trig: "onHitbox", clickOnly: false, sig: "on(zone[, sense]) { ... }", example: "on(center) {\n    loop(4) {\n        play_sound(Click, 1);\n        wait(1, s);\n    }\n}", desc: tr("studio_api_on", "Runs continuously while the object is touching hitbox zone. Optional sense: object | cursor | click | window."), def: "if (_hb.now) { ... }" },
-        { name: "on_pass", cat: "thread", trig: "onHitbox", clickOnly: false, sig: "on_pass(zone[, sense]) { ... }", example: "on_pass(center) {\n    play_sound(Click, 1);\n    set_color(#38bdf8);\n}", desc: tr("studio_api_on_pass", "Fires once on first enter/collision with hitbox zone. A coroutine (loop/wait) finishes even after leaving."), def: "if (_hb.enter) { startCoroutine(); }" },
-        { name: "on_way", cat: "thread", trig: "onHitbox", clickOnly: false, sig: "on_way(zone[, sense]) { ... }", example: "on_way(center) {\n    play_sound(Pop, 0.8);\n    set_color(#f472b6);\n}", desc: tr("studio_api_on_way", "Fires once each time the object exits hitbox zone."), def: "if (_hb.exit) { startCoroutine(); }" },
+        { name: "on", cat: "hitbox", trig: "onHitbox", clickOnly: false, sig: "on(zone[, sense]) { ... }", example: "on(center) {\n    loop(4) {\n        play_sound(Click, 1);\n        wait(1, s);\n    }\n}", desc: tr("studio_api_on", "Runs continuously while the object is touching hitbox zone. Optional sense: object | cursor | click | window."), def: "if (_hb.now) { ... }" },
+        { name: "on_pass", cat: "hitbox", trig: "onHitbox", clickOnly: false, sig: "on_pass(zone[, sense]) { ... }", example: "on_pass(center) {\n    play_sound(Click, 1);\n    set_color(#38bdf8);\n}", desc: tr("studio_api_on_pass", "Fires once on first enter/collision with hitbox zone. A coroutine (loop/wait) finishes even after leaving."), def: "if (_hb.enter) { startCoroutine(); }" },
+        { name: "on_way", cat: "hitbox", trig: "onHitbox", clickOnly: false, sig: "on_way(zone[, sense]) { ... }", example: "on_way(center) {\n    play_sound(Pop, 0.8);\n    set_color(#f472b6);\n}", desc: tr("studio_api_on_way", "Fires once each time the object exits hitbox zone."), def: "if (_hb.exit) { startCoroutine(); }" },
         { name: "wait", cat: "thread", trig: "any", clickOnly: false, sig: "wait(time, s | ms | m)", example: "wait(1, s);", desc: tr("studio_api_wait", "Short alias for sleep_for(time, unit) — pauses a thread/loop."), def: "_th.wakeT = t + sec;" },
         { name: "if", cat: "thread", trig: "any", clickOnly: false, sig: "if (cond) { ... }", example: "if (bass > 0.6) {\n    play_sound(Kick, 0.75);\n}", desc: tr("studio_api_if", "Executes the { ... } block when condition is true (bass > 0.6, cursor_active, has_windows, clicked, anim_done)."), def: "if (cond) goto bodyStart; else goto after;" },
+        { name: "spawn", cat: "thread", trig: "any", clickOnly: false, sig: "spawn(shape | layer | asset) { ... }", example: "spawn(ring) {\n    start_pos[x=0, y=0, size=100, col=#38bdf8, life_time=2.5];\n    breathe(0.4, 3);\n}", desc: tr("studio_api_spawn", "Dynamically spawns a new object (shape, layer copy by name, or asset) with its own independent script inside { ... }."), def: "root.spawnObj(id, ox, oy, col, zLayer);" },
+        { name: "start_pos", cat: "form", trig: "any", clickOnly: false, sig: "start_pos[x=0, y=0, size=140, scale_x=1, scale_y=1, rot=0, alpha=0.9, col=#38bdf8, life_time=-1]", example: "start_pos[\n    x=0, y=10,\n    size=160, col=#f472b6,\n    life_time=4\n];", desc: tr("studio_api_start_pos", "Sets initial parameters on first appearance (or inside spawn). Any keys can be omitted or written in any order."), def: "_th.ox=...; _th.oy=...; _th.lifeTime=...;" },
+        { name: "stop_loop", cat: "thread", trig: "any", clickOnly: false, sig: "stop_loop;", example: "loop() {\n    play_sound(Click, 0.8);\n    wait(0.5, s);\n    if (bass > 0.7) { stop_loop; }\n}", desc: tr("studio_api_stop_loop", "Immediately exits the current loop { ... } block to the next statement after }."), def: "_th.pc = loopAfterPc; continue;" },
+        { name: "despawn", cat: "thread", trig: "any", clickOnly: false, sig: "despawn();", example: "wait(2, s);\ndespawn();", desc: tr("studio_api_despawn", "Instantly removes a spawned object (or hides a layer)."), def: "_sp.dead = true; _th.done = true; break;" },
         { name: "stop_anim", cat: "thread", trig: "any", clickOnly: false, sig: "stop_anim()", example: "stop_anim();", desc: tr("studio_api_stop_anim", "Stops active background animations (orbit, follow_path, spin...) inside this layer's thread."), def: "_th.anims = []; _th.pathCfg = null;" },
 
         // --- Текст & Звуки & Ассеты ---
@@ -136,6 +146,7 @@ Item {
         { name: "hue_shift", cat: "color", trig: "any", clickOnly: false, sig: "hue_shift(speed = 0.2)", example: "hue_shift(t * 0.25);", desc: tr("studio_api_hue_shift", "Shifts object Hue around the color wheel."), def: "hueOff += speed;" },
         { name: "attract", cat: "cursor", trig: "onCursor", clickOnly: false, sig: "attract(strength = 0.18)", example: "attract(0.22);", desc: tr("studio_api_attract", "Smoothly pulls object toward the mouse cursor."), def: "ox += (root.cursorX - ox) * strength;" },
         { name: "repel", cat: "cursor", trig: "onCursor", clickOnly: false, sig: "repel(radius = 22, strength = 8)", example: "repel(24, 9);", desc: tr("studio_api_repel", "Pushes object away from the cursor within radius."), def: "if (dist < radius) ox += (dx/dist) * force;" },
+        { name: "proximity", cat: "cursor", trig: "any", clickOnly: false, sig: "proximity(radius = 25, boost = 1.0, min_alpha = 0)", example: "proximity(25, 1.5);", desc: tr("studio_api_proximity", "Smoothly reveals the object as the mouse approaches within radius (%H), hiding it to min_alpha (default 0) when far or inactive. Works in onTick or onCursor."), def: "al = Math.max(min, Math.min(1, boost - dist / (radius * _u)));" },
         { name: "parallax", cat: "cursor", trig: "onWorld", clickOnly: false, sig: "parallax(strength = 6)", example: "parallax(7);", desc: tr("studio_api_parallax", "Shifts object during 3×3 workspace transitions."), def: "ox -= root.worldX * strength;" },
         { name: "orbit_window", cat: "cursor", trig: "onWindow", clickOnly: false, sig: "orbit_window(pad = 5, speed = 0.8)", example: "orbit_window(6, 0.9);", desc: tr("studio_api_orbit_window", "Orbits object around an open Hyprland window."), def: "ox = w.cx + Math.cos(t * speed) * (w.w/2 + pad);" },
         { name: "avoid_window", cat: "cursor", trig: "onWindow", clickOnly: false, sig: "avoid_window(pad = 6)", example: "avoid_window(7);", desc: tr("studio_api_avoid_window", "Moves object clear of the active window area."), def: "if (insideWindow) oy = Math.max(40, w.y - pad);" },
@@ -152,7 +163,8 @@ Item {
         { name: "ox / oy", cat: "var", trig: "any", clickOnly: false, sig: "ox / oy  (= += -= *=)", example: "oy += bass * 5;", desc: tr("studio_api_var_oxoy", "Object center coordinates in %H units from screen center (Y: -50..+50)."), def: "oy -= bass * 50;" },
         { name: "radius", cat: "var", trig: "any", clickOnly: false, sig: "radius  (= += -= *=)", example: "radius += bass * 40;", desc: tr("studio_api_var_radius", "Base object size in pixels."), def: "rad += bass * 40;" },
         { name: "layer", cat: "var", trig: "any", clickOnly: false, sig: "layer  (= += -=)", example: "layer = 1;", desc: tr("studio_api_var_layer", "Object Z-layer (integer: -1 below 0, +1 above 0)."), def: "zLayer = 1;" },
-        { name: "hue", cat: "var", trig: "any", clickOnly: false, sig: "hue  (= += -= *=)", example: "hue += t * 0.1;", desc: tr("studio_api_var_hue", "Color hue shift (0.0 .. 1.0)."), def: "hueOff += t * 0.1;" }
+        { name: "hue", cat: "var", trig: "any", clickOnly: false, sig: "hue  (= += -= *=)", example: "hue += t * 0.1;", desc: tr("studio_api_var_hue", "Color hue shift (0.0 .. 1.0)."), def: "hueOff += t * 0.1;" },
+        { name: "life_time", cat: "var", trig: "any", clickOnly: false, sig: "life_time  (= -1 | sec)", example: "life_time = 4.5;", desc: tr("studio_api_var_life_time", "Object lifetime in seconds (-1 = infinite)."), def: "lifeTime = 4.5; // -1 = ∞" }
     ]
 
     readonly property var presetsCatalog: [
@@ -242,7 +254,8 @@ Item {
     function validateTriggerDsl(codeStr, tkey) {
         const errs = []
         if (!codeStr || !String(codeStr).trim()) return errs
-        const validVars = { scale: 1, scale_x: 1, scale_y: 1, scaleX: 1, scaleY: 1, alpha: 1, rot: 1, ox: 1, oy: 1, radius: 1, hue: 1, layer: 1, zLayer: 1 }
+        const validVars = { scale: 1, scale_x: 1, scale_y: 1, scaleX: 1, scaleY: 1, alpha: 1, rot: 1, ox: 1, oy: 1, radius: 1, hue: 1, layer: 1, zLayer: 1, life_time: 1, lifeTime: 1 }
+        const validStartKeys = { x: 1, ox: 1, y: 1, oy: 1, size: 1, radius: 1, scale: 1, scale_x: 1, scalex: 1, scale_y: 1, scaley: 1, rot: 1, alpha: 1, opacity: 1, col: 1, color: 1, layer: 1, zlayer: 1, z: 1, life_time: 1, lifetime: 1, life: 1, text: 1, txt: 1, font: 1, style: 1 }
 
         const src = String(codeStr).replace(/\/\/[^\n]*/g, "")
         let i = 0
@@ -257,29 +270,52 @@ Item {
         function checkStmt(rawS) {
             const s = rawS.trim()
             if (!s) return
+            if (s === "stop_loop" || s === "stop_loop()" || s === "break" || s === "break()" || s === "despawn" || s === "despawn()") return
+            const mSp = s.match(/^start_pos\s*\[([\s\S]*)\]$/)
+            if (mSp) {
+                const items = mSp[1].split(/[,;\n\r]+/)
+                for (let k = 0; k < items.length; k++) {
+                    const it = items[k].trim()
+                    if (!it) continue
+                    const eq = it.indexOf("=")
+                    if (eq < 0) { errs.push(dock.tr("studio_dsl_start_pos_kv", "start_pos expects key=value, got '{val}'", { val: it })); continue }
+                    const key = it.slice(0, eq).trim().toLowerCase()
+                    if (!validStartKeys[key]) errs.push(dock.tr("studio_dsl_start_pos_key", "Unknown start_pos key '{key}'", { key: key }))
+                }
+                return
+            }
             const mAsg = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(\+=|-=|\*=|=)\s*(.+)$/)
             if (mAsg) {
-                if (!validVars[mAsg[1]]) errs.push("Unknown var '" + mAsg[1] + "' (use: scale, scale_x, scale_y, alpha, rot, ox, oy, radius, hue, layer)")
+                if (!validVars[mAsg[1]]) errs.push(dock.tr("studio_dsl_unknown_var", "Unknown var '{name}' (use: scale, scale_x, scale_y, alpha, rot, ox, oy, radius, hue, layer, life_time)", { name: mAsg[1] }))
                 return
             }
             const mCall = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)$/)
             if (mCall) {
                 const fn = mCall[1]
+                if (fn === "spawn") {
+                    if (!mCall[2].trim()) errs.push(dock.tr("studio_dsl_spawn_req", "spawn(name) requires a shape, layer name or asset"))
+                    return
+                }
                 const doc = lookupApiByName(fn)
                 if (!doc) {
-                    errs.push("Unknown function '" + fn + "()' — open API tab")
+                    errs.push(dock.tr("studio_dsl_unknown_fn", "Unknown function '{name}()' — open API tab", { name: fn }))
                 } else if (doc.clickOnly && tkey !== "onClick" && tkey !== "onHitbox") {
-                    errs.push(doc.name + "() works only in onClick / onHitbox")
+                    errs.push(dock.tr("studio_dsl_click_only", "{name}() works only in onClick / onHitbox", { name: doc.name }))
                 }
                 return
             }
-            errs.push("Syntax error in '" + s + "'")
+            errs.push(dock.tr("studio_dsl_syntax_err", "Syntax error in '{stmt}'", { stmt: s }))
         }
 
         function checkBlockHeader(rawHdr) {
             const hdr = rawHdr.trim()
             if (/^loop(?:\s*\(\s*\d*\s*\))?$/.test(hdr)) return
             if (/^if\s*\(.+\)$/.test(hdr)) return
+            const mSpawn = hdr.match(/^spawn\s*\(([^)]*)\)$/)
+            if (mSpawn) {
+                if (!mSpawn[1].trim()) errs.push(dock.tr("studio_dsl_spawn_req", "spawn(name) requires a shape, layer name or asset"))
+                return
+            }
             const mHb = hdr.match(/^(on|on_pass|on_way)\s*\((.+)\)$/)
             if (mHb) {
                 const kind = mHb[1]
@@ -287,11 +323,11 @@ Item {
                 const zTag = parts[0] || ""
                 const zSense = (parts[1] || "").toLowerCase()
                 if (!zTag) {
-                    errs.push(kind + "(name) requires a hitbox tag name")
+                    errs.push(dock.tr("studio_dsl_hb_req", "{kind}(name) requires a hitbox tag name", { kind: kind }))
                     return
                 }
                 if (zSense && ["object", "cursor", "click", "window"].indexOf(zSense) < 0) {
-                    errs.push("Unknown hitbox sense '" + zSense + "' (use: object, cursor, click, window)")
+                    errs.push(dock.tr("studio_dsl_hb_sense", "Unknown hitbox sense '{sense}' (use: object, cursor, click, window)", { sense: zSense }))
                     return
                 }
                 if (dock.selObj && dock.selObj.type === "hitbox") {
@@ -299,12 +335,12 @@ Item {
                     const selfSense = String(dock.selObj.hbSense || "object").toLowerCase()
                     const effSense = zSense || selfSense
                     if (selfTag && zTag === selfTag && effSense === "object") {
-                        errs.push(tr("studio_val_hb_self", "Hitbox '{tag}' (Sense: Obj) cannot trigger itself — attach {kind}({tag}) to another layer or switch Sense to Cursor / Click / Win", { tag: zTag, kind: kind }))
+                        errs.push(dock.tr("studio_dsl_hb_self", "Hitbox '{tag}' (Sense: Obj) cannot collide with itself — attach {kind}({tag}) to another object or switch Sense to Cursor / Click / Win", { tag: zTag, kind: kind }))
                     }
                 }
                 return
             }
-            errs.push("Unknown block '" + hdr + " { ... }' (use: loop, if, on, on_pass, on_way)")
+            errs.push(dock.tr("studio_dsl_unknown_block", "Unknown block '{hdr} { ... }' (use: loop, if, on, on_pass, on_way, spawn)", { hdr: hdr }))
         }
 
         while (i < n) {
@@ -330,7 +366,7 @@ Item {
             if (paren === 0 && bracket === 0) {
                 if (ch === ";" || ch === "\n") {
                     const cur = buf.trim()
-                    if (cur && /^(?:loop(?:\s*\([^)]*\))?|if\s*\([^)]*\)|(?:on|on_pass|on_way)\s*\([^)]*\))$/.test(cur)) {
+                    if (cur && /^(?:loop(?:\s*\([^)]*\))?|if\s*\([^)]*\)|(?:on|on_pass|on_way|spawn)\s*\([^)]*\))$/.test(cur)) {
                         let j = i + 1
                         while (j < n && (src[j] === " " || src[j] === "\t" || src[j] === "\r" || src[j] === "\n")) j++
                         if (j < n && src[j] === "{") { i++; continue }
@@ -350,7 +386,7 @@ Item {
                 if (ch === "}") {
                     checkStmt(buf)
                     buf = ""
-                    if (braceDepth <= 0) errs.push("Extra closing '}'")
+                    if (braceDepth <= 0) errs.push(dock.tr("studio_dsl_extra_brace", "Extra closing '}'"))
                     else braceDepth--
                     i++
                     continue
@@ -360,7 +396,7 @@ Item {
             i++
         }
         checkStmt(buf)
-        if (braceDepth > 0) errs.push("Unclosed '{' block (" + braceDepth + ")")
+        if (braceDepth > 0) errs.push(dock.tr("studio_dsl_unclosed_brace", "Unclosed '{' block ({n})", { n: braceDepth }))
         return errs
     }
 
@@ -526,29 +562,94 @@ Item {
         property real hi: 1
         property real step: 0.05
         property real value: 0.5
+        property bool showInput: true
+        property int inputWidth: 56
+        property real hardMin: -1e9
+        property real hardMax: 1e9
         signal moved(real v)
-        implicitHeight: 18
+        implicitHeight: showInput ? 22 : 18
+        readonly property int autoDec: (step >= 1) ? 0 : (step >= 0.1 ? 1 : 2)
+        readonly property real trackW: Math.max(24, width - (showInput ? (inputWidth + 6) : 0))
         readonly property real frac: Math.max(0, Math.min(1, (value - lo) / Math.max(0.0001, hi - lo)))
+
+        function fmtVal(v) {
+            const num = Number(v)
+            if (isNaN(num)) return "0"
+            if (autoDec === 0) return String(Math.round(num))
+            return String(Number(num.toFixed(autoDec)))
+        }
+
         function applyX(mx) {
-            const f = Math.max(0, Math.min(1, mx / Math.max(1, width)))
+            const f = Math.max(0, Math.min(1, mx / Math.max(1, trackW)))
             let v = lo + f * (hi - lo)
             if (step > 0) v = Math.round((v - lo) / step) * step + lo
             moved(Number(Math.max(lo, Math.min(hi, v)).toFixed(3)))
         }
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width; height: 4; radius: 2; color: "#28ffffff"
-            Rectangle { width: parent.width * ds.frac; height: parent.height; radius: 2; color: dock.accent }
+
+        function commitInput() {
+            const raw = String(valInput.text || "").trim().replace(",", ".")
+            if (!raw) return
+            const v = parseFloat(raw)
+            if (!isNaN(v)) {
+                const clamped = Number(Math.max(hardMin, Math.min(hardMax, v)).toFixed(3))
+                if (Math.abs(clamped - Number(ds.value)) > 0.0001) {
+                    moved(clamped)
+                }
+            }
         }
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            x: Math.max(0, Math.min(parent.width - width, parent.width * ds.frac - width * 0.5))
-            width: 12; height: 12; radius: 6; color: "#ffffff"; border.width: 2; border.color: dock.accent
+
+        Item {
+            id: trackWrap
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: ds.trackW
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width; height: 4; radius: 2; color: "#28ffffff"
+                Rectangle { width: parent.width * ds.frac; height: parent.height; radius: 2; color: dock.accent }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                x: Math.max(0, Math.min(parent.width - width, parent.width * ds.frac - width * 0.5))
+                width: 12; height: 12; radius: 6; color: "#ffffff"; border.width: 2; border.color: dock.accent
+            }
+            MouseArea {
+                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                onPressed: m => ds.applyX(m.x)
+                onPositionChanged: m => { if (pressed) ds.applyX(m.x) }
+            }
         }
-        MouseArea {
-            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            onPressed: m => ds.applyX(m.x)
-            onPositionChanged: m => { if (pressed) ds.applyX(m.x) }
+
+        TextField {
+            id: valInput
+            visible: ds.showInput
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: ds.inputWidth
+            height: 22
+            color: dock.textMain
+            font.family: "JetBrainsMono Nerd Font"
+            font.pixelSize: 10
+            horizontalAlignment: Text.AlignRight
+            topPadding: 1; bottomPadding: 1; leftPadding: 4; rightPadding: 6
+            background: Rectangle {
+                radius: 5
+                color: "#1cffffff"
+                border.width: 1
+                border.color: valInput.activeFocus ? dock.accent : dock.borderColor
+            }
+            Binding {
+                target: valInput
+                property: "text"
+                when: !valInput.activeFocus
+                value: ds.fmtVal(ds.value)
+            }
+            onEditingFinished: ds.commitInput()
+            onAccepted: {
+                ds.commitInput()
+                dock.forceActiveFocus()
+            }
         }
     }
 
@@ -615,10 +716,11 @@ Item {
                                 id: lRow
                                 required property var modelData
                                 required property int index
-                                readonly property bool isSel: index === dock.selectedIdx
+                                readonly property bool isSel: dock.isIdxSelected(index)
+                                readonly property bool isPrimary: index === dock.selectedIdx
                                 Layout.fillWidth: true; height: 28; radius: 7
-                                color: isSel ? dock.accentDim : "#12ffffff"
-                                border.width: 1; border.color: isSel ? dock.accent : "#18ffffff"
+                                color: isPrimary ? dock.accentDim : (isSel ? Qt.rgba(dock.accent.r, dock.accent.g, dock.accent.b, 0.16) : "#12ffffff")
+                                border.width: 1; border.color: isPrimary ? dock.accent : (isSel ? Qt.rgba(dock.accent.r, dock.accent.g, dock.accent.b, 0.65) : "#18ffffff")
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 5; spacing: 4
                                     Rectangle {
@@ -634,7 +736,7 @@ Item {
                                     DockBtn { btnH: 20; text: lRow.modelData.visible === false ? "󰈉" : "󰈈"; onClicked: dock.updateObjectProp(lRow.index, "visible", lRow.modelData.visible === false) }
                                     DockBtn { btnH: 20; danger: true; text: "✕"; onClicked: dock.removeObject(lRow.index) }
                                 }
-                                MouseArea { anchors.fill: parent; anchors.rightMargin: 108; cursorShape: Qt.PointingHandCursor; onClicked: { dock.forceActiveFocus(); dock.selectObject(lRow.index) } }
+                                MouseArea { anchors.fill: parent; anchors.rightMargin: 108; cursorShape: Qt.PointingHandCursor; onClicked: m => { dock.forceActiveFocus(); if (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) dock.toggleSelectObject(lRow.index); else dock.selectObject(lRow.index) } }
                             }
                         }
                     }
@@ -953,7 +1055,7 @@ Item {
                                 Text { text: String(cavaCardCol.curCount); color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 8; hi: 64; step: 2
+                                Layout.fillWidth: true; lo: 8; hi: 64; step: 2; hardMin: 2; hardMax: 256
                                 value: cavaCardCol.curCount
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "cavaCount", Math.round(v))
                             }
@@ -964,7 +1066,7 @@ Item {
                                 Text { text: cavaCardCol.curGain.toFixed(2) + "×"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 0.3; hi: 3.0; step: 0.05
+                                Layout.fillWidth: true; lo: 0.3; hi: 3.0; step: 0.05; hardMin: 0.05
                                 value: cavaCardCol.curGain
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "cavaGain", v)
                             }
@@ -975,7 +1077,7 @@ Item {
                                 Text { text: Math.round(cavaCardCol.curSmooth * 100) + "%"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 0.0; hi: 0.92; step: 0.02
+                                Layout.fillWidth: true; lo: 0.0; hi: 0.92; step: 0.02; hardMin: 0.0; hardMax: 0.99
                                 value: cavaCardCol.curSmooth
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "cavaSmooth", v)
                             }
@@ -988,7 +1090,7 @@ Item {
                             }
                             DockSlider {
                                 visible: cavaCardCol.curMode !== "wave"
-                                Layout.fillWidth: true; lo: 0.05; hi: 0.75; step: 0.05
+                                Layout.fillWidth: true; lo: 0.05; hi: 0.75; step: 0.05; hardMin: 0.0; hardMax: 0.95
                                 value: cavaCardCol.curGap
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "cavaGap", v)
                             }
@@ -1022,7 +1124,7 @@ Item {
                                     Text { text: Math.round(cavaCardCol.curArc) + "°"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                                 }
                                 DockSlider {
-                                    Layout.fillWidth: true; lo: 60; hi: 360; step: 15
+                                    Layout.fillWidth: true; lo: 60; hi: 360; step: 15; hardMin: 10; hardMax: 360
                                     value: cavaCardCol.curArc
                                     onMoved: v => dock.updateObjectProp(dock.selectedIdx, "cavaArc", Math.round(v))
                                 }
@@ -1293,7 +1395,7 @@ Item {
                                 Text { text: String(partCardCol.curCount); color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 10; hi: 200; step: 5
+                                Layout.fillWidth: true; lo: 10; hi: 200; step: 5; hardMin: 1; hardMax: 1000
                                 value: partCardCol.curCount
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "partCount", Math.round(v))
                             }
@@ -1304,7 +1406,7 @@ Item {
                                 Text { text: Math.round(partCardCol.curSpeed) + " px/s"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 10; hi: 900; step: 10
+                                Layout.fillWidth: true; lo: 10; hi: 900; step: 10; hardMin: 0
                                 value: partCardCol.curSpeed
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "partSpeed", Math.round(v))
                             }
@@ -1315,7 +1417,7 @@ Item {
                                 Text { text: partCardCol.curPSize.toFixed(1) + "px"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 1.5; hi: 22; step: 0.5
+                                Layout.fillWidth: true; lo: 1.5; hi: 22; step: 0.5; hardMin: 0.5
                                 value: partCardCol.curPSize
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "partSize", v)
                             }
@@ -1326,7 +1428,7 @@ Item {
                                 Text { text: partCardCol.curLife.toFixed(1) + "s"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 0.5; hi: 8.0; step: 0.1
+                                Layout.fillWidth: true; lo: 0.5; hi: 8.0; step: 0.1; hardMin: 0.05
                                 value: partCardCol.curLife
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "partLife", v)
                             }
@@ -1377,7 +1479,7 @@ Item {
                                 Text { text: Math.round(partCardCol.curAudio * 100) + "%"; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 0.0; hi: 2.0; step: 0.05
+                                Layout.fillWidth: true; lo: 0.0; hi: 2.0; step: 0.05; hardMin: 0
                                 value: partCardCol.curAudio
                                 onMoved: v => dock.updateObjectProp(dock.selectedIdx, "partAudioReact", v)
                             }
@@ -1624,6 +1726,7 @@ Item {
                         Text { text: "X"; color: "#7dd3fc"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true; Layout.preferredWidth: 12 }
                         DockSlider {
                             Layout.fillWidth: true
+                            showInput: false
                             lo: -dock.maxXUnits
                             hi: dock.maxXUnits
                             step: 0.5
@@ -1664,6 +1767,7 @@ Item {
                         Text { text: "Y"; color: "#86efac"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; font.bold: true; Layout.preferredWidth: 12 }
                         DockSlider {
                             Layout.fillWidth: true
+                            showInput: false
                             lo: -dock.maxYUnits
                             hi: dock.maxYUnits
                             step: 0.5
@@ -1707,7 +1811,7 @@ Item {
                         Text { Layout.fillWidth: true; text: dock.tr("studio_ul_size", "Size"); color: dock.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
                         Text { text: dock.selObj ? Math.round(dock.selObj.size || 160) + "px" : ""; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
                     }
-                    DockSlider { Layout.fillWidth: true; lo: 40; hi: 640; step: 8; value: dock.selObj ? Number(dock.selObj.size || 160) : 160; onMoved: v => dock.updateObjectProp(dock.selectedIdx, "size", v) }
+                    DockSlider { Layout.fillWidth: true; lo: 40; hi: 640; step: 8; hardMin: 1; value: dock.selObj ? Number(dock.selObj.size !== undefined ? dock.selObj.size : 160) : 160; onMoved: v => dock.updateObjectProp(dock.selectedIdx, "size", v) }
 
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
@@ -1730,7 +1834,7 @@ Item {
                         }
                     }
                     DockSlider {
-                        Layout.fillWidth: true; lo: 0.2; hi: 4.0; step: 0.05
+                        Layout.fillWidth: true; lo: 0.2; hi: 4.0; step: 0.05; hardMin: 0.01
                         value: dock.selObj ? Number(dock.selObj.scaleX !== undefined ? dock.selObj.scaleX : 1.0) : 1.0
                         onMoved: v => dock.updateObjectProp(dock.selectedIdx, "scaleX", v)
                     }
@@ -1744,7 +1848,7 @@ Item {
                         }
                     }
                     DockSlider {
-                        Layout.fillWidth: true; lo: 0.2; hi: 4.0; step: 0.05
+                        Layout.fillWidth: true; lo: 0.2; hi: 4.0; step: 0.05; hardMin: 0.01
                         value: dock.selObj ? Number(dock.selObj.scaleY !== undefined ? dock.selObj.scaleY : 1.0) : 1.0
                         onMoved: v => dock.updateObjectProp(dock.selectedIdx, "scaleY", v)
                     }
@@ -1793,7 +1897,7 @@ Item {
                         }
                         DockSlider {
                             visible: !!(dock.selObj && (String(dock.selObj.type || "") === "ring" || String(dock.selObj.type || "") === "line" || String(dock.selObj.type || "") === "arc" || String(dock.selObj.shapeStyle || "fill") !== "fill"))
-                            Layout.fillWidth: true; lo: 1.5; hi: 28; step: 0.5
+                            Layout.fillWidth: true; lo: 1.5; hi: 28; step: 0.5; hardMin: 0.5
                             value: dock.selObj ? Number(dock.selObj.strokeWidth !== undefined ? dock.selObj.strokeWidth : 4) : 4
                             onMoved: v => dock.updateObjectProp(dock.selectedIdx, "strokeWidth", v)
                         }
@@ -1806,7 +1910,7 @@ Item {
                         }
                         DockSlider {
                             visible: !!(dock.selObj && String(dock.selObj.type || "") === "rect")
-                            Layout.fillWidth: true; lo: 0.0; hi: 0.90; step: 0.05
+                            Layout.fillWidth: true; lo: 0.0; hi: 0.90; step: 0.05; hardMin: 0.0; hardMax: 1.0
                             value: dock.selObj ? Number(dock.selObj.cornerRadius !== undefined ? dock.selObj.cornerRadius : 0.18) : 0.18
                             onMoved: v => dock.updateObjectProp(dock.selectedIdx, "cornerRadius", v)
                         }
@@ -1817,9 +1921,9 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Text { Layout.fillWidth: true; text: dock.tr("studio_ul_opacity", "Opacity"); color: dock.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
-                        Text { text: dock.selObj ? Math.round((dock.selObj.opacity || 0.85) * 100) + "%" : ""; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
+                        Text { text: dock.selObj ? Math.round((dock.selObj.opacity !== undefined ? dock.selObj.opacity : 0.85) * 100) + "%" : ""; color: dock.accent; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10 }
                     }
-                    DockSlider { Layout.fillWidth: true; lo: 0.1; hi: 1.0; step: 0.05; value: dock.selObj ? Number(dock.selObj.opacity || 0.85) : 0.85; onMoved: v => dock.updateObjectProp(dock.selectedIdx, "opacity", v) }
+                    DockSlider { Layout.fillWidth: true; lo: 0.0; hi: 1.0; step: 0.05; hardMin: 0.0; hardMax: 1.0; value: dock.selObj ? Number(dock.selObj.opacity !== undefined ? dock.selObj.opacity : 0.85) : 0.85; onMoved: v => dock.updateObjectProp(dock.selectedIdx, "opacity", v) }
 
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -1926,7 +2030,7 @@ Item {
                                 }
                             }
                             DockSlider {
-                                Layout.fillWidth: true; lo: 2; hi: 120; step: 1
+                                Layout.fillWidth: true; lo: 2; hi: 120; step: 1; hardMin: 0.1
                                 value: dock.selObj ? Number(dock.selObj.pathSpeedPx !== undefined ? dock.selObj.pathSpeedPx : 260) : 260
                                 onMoved: v => dock.updatePathParams(dock.selectedIdx, v, (dock.selObj && dock.selObj.pathMode) ? dock.selObj.pathMode : "loop")
                             }
@@ -1947,6 +2051,44 @@ Item {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // Время жизни слоя (life_time: -1 = бесконечно)
+                    RowLayout {
+                        id: lifeTimeRow
+                        Layout.fillWidth: true; spacing: 5
+                        readonly property real curLt: (dock.selObj && dock.selObj.lifeTime !== undefined) ? Number(dock.selObj.lifeTime) : -1
+                        Text { text: dock.tr("studio_ul_life_time", "Life (s):"); color: dock.dim; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; font.bold: true }
+                        TextField {
+                            id: lifeTimeField
+                            Layout.fillWidth: true
+                            implicitHeight: 22
+                            color: lifeTimeRow.curLt < 0 ? dock.dim : "#f9e2af"
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 10
+                            font.bold: lifeTimeRow.curLt >= 0
+                            horizontalAlignment: Text.AlignHCenter
+                            topPadding: 1; bottomPadding: 1
+                            background: Rectangle { radius: 5; color: "#1cffffff"; border.width: 1; border.color: lifeTimeField.activeFocus ? dock.accent : dock.borderColor }
+                            Binding {
+                                target: lifeTimeField
+                                property: "text"
+                                when: !lifeTimeField.activeFocus
+                                value: lifeTimeRow.curLt < 0 ? "-1" : String(Number(lifeTimeRow.curLt.toFixed(2)))
+                            }
+                            onEditingFinished: {
+                                const v = parseFloat(text.replace(",", "."))
+                                if (!isNaN(v) && dock.selectedIdx >= 0) {
+                                    dock.updateObjectProp(dock.selectedIdx, "lifeTime", v < 0 ? -1 : v)
+                                }
+                            }
+                            onAccepted: dock.forceActiveFocus()
+                        }
+                        DockBtn {
+                            btnH: 22; text: "∞ (-1)"
+                            active: lifeTimeRow.curLt < 0
+                            onClicked: if (dock.selectedIdx >= 0) dock.updateObjectProp(dock.selectedIdx, "lifeTime", -1)
                         }
                     }
 

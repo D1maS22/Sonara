@@ -1,5 +1,38 @@
 #!/usr/bin/env python3
 import json
+
+_I18N_CACHE: dict[str, dict[str, str]] = {}
+
+
+def _i18n_tr(key: str, fallback: str, **kwargs) -> str:
+    lang = os.environ.get("SONARA_LANG", "").strip()
+    if not lang:
+        try:
+            lf = Path.home() / ".cache" / "qs_lang"
+            if lf.is_file():
+                lang = lf.read_text(encoding="utf-8", errors="ignore").strip()
+        except Exception:
+            lang = ""
+    if not lang:
+        lang = "en"
+    loc_dir = Path.home() / ".local" / "share" / "sonara" / "locales"
+    if lang not in _I18N_CACHE:
+        merged: dict[str, str] = {}
+        for cand in ("en", lang):
+            p = loc_dir / f"{cand}.json"
+            if p.is_file():
+                try:
+                    d = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(d, dict):
+                        merged.update(d)
+                except Exception:
+                    pass
+        _I18N_CACHE[lang] = merged
+    s = str(_I18N_CACHE[lang].get(key) or fallback)
+    for k, v in kwargs.items():
+        s = s.replace("{" + k + "}", str(v))
+    return s
+
 import os
 import re
 import shutil
@@ -395,7 +428,7 @@ def copy_media_to_dir(src: Path, kind: str) -> tuple[bool, str, str]:
     exts = VID_EXTS if kind == "vid" else IMG_EXTS
     dst_dir = VID_WALL_DIR if kind == "vid" else IMG_WALL_DIR
     if not src.is_file():
-        return False, "", "Файл не найден"
+        return False, "", _i18n_tr("set_err_file_not_found", "File not found")
     if src.suffix.lower() not in exts:
         allowed = ", ".join(sorted(exts))
         return False, "", f"Неподдерживаемый формат (ожидается: {allowed})"
@@ -437,7 +470,7 @@ def cmd_import_wall_dialog(kind: str) -> None:
             emit({"ok": False, "cancelled": True})
             return
     else:
-        emit({"ok": False, "code": "no_picker", "error": "Не найден kdialog или zenity — укажите путь вручную"})
+        emit({"ok": False, "code": "no_picker", "error": _i18n_tr("set_err_no_picker", "kdialog or zenity not found — enter the path manually")})
         return
 
     imported: list[str] = []
@@ -465,7 +498,7 @@ def cmd_import_wall_path(kind: str, raw_path: str) -> None:
 def cmd_apply_wall(raw_path: str) -> None:
     p = Path(raw_path).expanduser()
     if not p.is_file():
-        emit({"ok": False, "error": "Файл не найден"})
+        emit({"ok": False, "error": _i18n_tr("set_err_file_not_found", "File not found")})
         return
     canvas_wp = HOME / ".cache" / "qs_canvas_wp"
     canvas_wp.unlink(missing_ok=True)
@@ -708,13 +741,13 @@ def cmd_env_set_stdin() -> None:
         name = str(payload.get("name") or "").strip().upper()
         value = str(payload.get("value") if payload.get("value") is not None else "")
     except Exception as e:
-        emit({"ok": False, "error": f"Неверный ввод: {e}"})
+        emit({"ok": False, "error": _i18n_tr("set_err_bad_input", "Invalid input: {err}", err=e)})
         return
     if not ENV_NAME_RE.match(name):
-        emit({"ok": False, "error": "Имя должно быть в формате A-Z, 0-9, _ (например, GROQ_API_KEY)"})
+        emit({"ok": False, "error": _i18n_tr("set_err_env_name", "Name must use A-Z, 0-9, _ (e.g. GROQ_API_KEY)")})
         return
     if "\n" in value or "\r" in value:
-        emit({"ok": False, "error": "Значение не должно содержать переносы строк"})
+        emit({"ok": False, "error": _i18n_tr("set_err_env_newline", "Value must not contain line breaks")})
         return
 
     lines = parse_env_lines()
@@ -740,10 +773,10 @@ def cmd_env_set_stdin() -> None:
 def cmd_env_del(raw_name: str) -> None:
     name = raw_name.strip().upper()
     if not ENV_NAME_RE.match(name):
-        emit({"ok": False, "error": "Недопустимое имя переменной"})
+        emit({"ok": False, "error": _i18n_tr("set_err_env_bad_var", "Invalid variable name")})
         return
     if not NITRA_ENV_FILE.is_file():
-        emit({"ok": False, "error": ".env ещё не создан"})
+        emit({"ok": False, "error": _i18n_tr("set_err_env_missing", ".env has not been created yet")})
         return
     lines = parse_env_lines()
     out_lines: list[str] = []
@@ -813,7 +846,7 @@ def cmd_ollama_status() -> None:
 def cmd_ollama_pull(model: str) -> None:
     model = model.strip()
     if not model or not re.match(r"^[a-zA-Z0-9._:/-]+$", model):
-        emit({"ok": False, "done": True, "error": "Некорректное имя модели"})
+        emit({"ok": False, "done": True, "error": _i18n_tr("set_err_bad_model", "Invalid model name")})
         return
     url = str(read_ai_mode().get("ollamaUrl") or DEFAULT_OLLAMA_URL).rstrip("/")
     body = json.dumps({"name": model, "stream": True}).encode("utf-8")
@@ -861,7 +894,7 @@ def cmd_set_workshop_url(raw_url: str) -> None:
         return
     parsed = urllib.parse.urlparse(u)
     if parsed.scheme not in ("https", "file"):
-        emit({"ok": False, "error": "Поддерживаются только https:// и file://"})
+        emit({"ok": False, "error": _i18n_tr("set_err_bad_url_scheme", "Only https:// and file:// URLs are supported")})
         return
     atomic_write_text(SOURCE_CFG_FILE, json.dumps({"indexUrl": u}, ensure_ascii=False, indent=2) + "\n")
     emit({"ok": True, "indexUrl": u})
@@ -1053,10 +1086,10 @@ def cmd_profiles_list() -> None:
 def cmd_profile_apply(name: str) -> None:
     clean = name.strip()
     if not clean or "/" in clean or clean in (".", "..", "active"):
-        emit({"ok": False, "error": "Некорректное имя профиля"})
+        emit({"ok": False, "error": _i18n_tr("set_err_bad_profile", "Invalid profile name")})
         return
     if not (PROFILES_DIR / clean / "Profile.qml").is_file():
-        emit({"ok": False, "error": f"Профиль '{clean}' не найден"})
+        emit({"ok": False, "error": _i18n_tr("set_err_profile_not_found", "Profile '{name}' not found", name=clean)})
         return
     env = os.environ.copy()
     env["QS_NEXT_THEME"] = clean
@@ -1074,10 +1107,10 @@ def cmd_profile_capture(name: str = "") -> None:
     st = read_state()
     target = name.strip() or detect_active_profile(st)
     if not target or "/" in target or target in (".", "..", "active"):
-        emit({"ok": False, "error": "Некорректное имя профиля"})
+        emit({"ok": False, "error": _i18n_tr("set_err_bad_profile", "Invalid profile name")})
         return
     if not shutil.which("grim"):
-        emit({"ok": False, "error": "Не найден grim для снятия превью"})
+        emit({"ok": False, "error": _i18n_tr("set_err_no_grim", "grim not found for capturing preview")})
         return
     THEMES_ICON_DIR.mkdir(parents=True, exist_ok=True)
     out_png = THEMES_ICON_DIR / f"{target}.png"
@@ -1086,7 +1119,7 @@ def cmd_profile_capture(name: str = "") -> None:
     rc, _, err = run_cmd(["grim", str(raw_tmp)], timeout=5)
     if rc != 0 or not raw_tmp.is_file():
         raw_tmp.unlink(missing_ok=True)
-        emit({"ok": False, "error": err or "Не удалось снять скриншот"})
+        emit({"ok": False, "error": err or _i18n_tr("set_err_screenshot_fail", "Failed to capture screenshot")})
         return
     # Сжимаем миниатюру для быстрого рендера в UI, если есть ffmpeg или magick
     resized = False
@@ -1141,7 +1174,7 @@ def cmd_profile_import(raw_path: str) -> None:
     import zipfile
     p = Path(raw_path).expanduser().resolve()
     if not p.exists():
-        emit({"ok": False, "error": f"Путь не найден: {p}"})
+        emit({"ok": False, "error": _i18n_tr("set_err_path_not_found", "Path not found: {path}", path=p)})
         return
     if p.is_dir():
         ok, res = _install_profile_from_dir(p)
@@ -1165,7 +1198,7 @@ def cmd_profile_import(raw_path: str) -> None:
                             raise ValueError("Небезопасный путь в архиве")
                     tf.extractall(td_path)
             else:
-                emit({"ok": False, "error": "Поддерживаются папки, .zip и .tar.gz"})
+                emit({"ok": False, "error": _i18n_tr("set_err_archive_fmt", "Only folders, .zip and .tar.gz are supported")})
                 return
         except Exception as e:
             emit({"ok": False, "error": str(e)})
@@ -1202,7 +1235,7 @@ def cmd_profile_import_dialog() -> None:
             emit({"ok": False, "cancelled": True})
             return
     else:
-        emit({"ok": False, "error": "Не найден kdialog или zenity"})
+        emit({"ok": False, "error": _i18n_tr("set_err_no_dialog", "kdialog or zenity not found")})
         return
     cmd_profile_import(picked)
 
@@ -1210,7 +1243,7 @@ def cmd_profile_import_dialog() -> None:
 def cmd_profile_remove(name: str) -> None:
     clean = name.strip()
     if not clean or "/" in clean or clean in (".", "..", "active"):
-        emit({"ok": False, "error": "Некорректное имя профиля"})
+        emit({"ok": False, "error": _i18n_tr("set_err_bad_profile", "Invalid profile name")})
         return
     if clean in BUILTIN_PROFILES:
         emit({"ok": False, "error": "Встроенный профиль удалить нельзя"})

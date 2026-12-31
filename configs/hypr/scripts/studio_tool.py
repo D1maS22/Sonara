@@ -12,6 +12,39 @@ from pathlib import Path
 from typing import Any
 
 HOME = Path.home()
+
+_I18N_CACHE: dict[str, dict[str, str]] = {}
+
+
+def _i18n_tr(key: str, fallback: str, **kwargs) -> str:
+    lang = os.environ.get("SONARA_LANG", "").strip()
+    if not lang:
+        try:
+            lf = Path.home() / ".cache" / "qs_lang"
+            if lf.is_file():
+                lang = lf.read_text(encoding="utf-8", errors="ignore").strip()
+        except Exception:
+            lang = ""
+    if not lang:
+        lang = "en"
+    loc_dir = Path.home() / ".local" / "share" / "sonara" / "locales"
+    if lang not in _I18N_CACHE:
+        merged: dict[str, str] = {}
+        for cand in ("en", lang):
+            p = loc_dir / f"{cand}.json"
+            if p.is_file():
+                try:
+                    d = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(d, dict):
+                        merged.update(d)
+                except Exception:
+                    pass
+        _I18N_CACHE[lang] = merged
+    s = str(_I18N_CACHE[lang].get(key) or fallback)
+    for k, v in kwargs.items():
+        s = s.replace("{" + k + "}", str(v))
+    return s
+
 CANVAS_DIR = HOME / ".config" / "quickshell-canvas"
 STATE_JSON = HOME / ".config" / "sonara" / "state.json"
 COLORS_JSON = HOME / ".cache" / "matugen_colors.json"
@@ -462,9 +495,6 @@ def cmd_new_canvas(cid: str, title: str) -> None:
         "entry": "main.qml",
         "preview": "preview.png",
         "settings": [
-            {"type": "section", "label": {"en": "Motion & Look", "ru": "Движение и вид", "uk": "Рух і вигляд"}},
-            {"key": "pulseSpeed", "type": "slider", "label": {"en": "Pulse speed", "ru": "Скорость пульса", "uk": "Швидкість пульсу"}, "min": 0.2, "max": 2.5, "step": 0.1, "default": 1.0},
-            {"key": "ringScale", "type": "slider", "label": {"en": "Ring scale", "ru": "Масштаб колец", "uk": "Масштаб кілець"}, "min": 0.5, "max": 1.8, "step": 0.05, "default": 1.0},
             {"type": "section", "label": {"en": "Cursor & controls", "ru": "Курсор и управление", "uk": "Курсор та керування"}},
             {
                 "key": "inputMode",
@@ -480,7 +510,19 @@ def cmd_new_canvas(cid: str, title: str) -> None:
         ],
     }
     (pkg_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (pkg_dir / "main.qml").write_text(STARTER_QML.replace("__TITLE__", clean_title), encoding="utf-8")
+    studio_init = {
+        "version": 1,
+        "bgMode": "solid",
+        "coordOrigin": "center",
+        "coordUnit": "pct_h",
+        "coordYMode": "math",
+        "refW": 1920,
+        "refH": 1080,
+        "objects": [],
+    }
+    (pkg_dir / "studio.json").write_text(json.dumps(studio_init, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    blank_qml = compile_studio_to_qml(studio_init, clean_title, [])
+    (pkg_dir / "main.qml").write_text(blank_qml, encoding="utf-8")
     emit({"ok": True, "id": cid, "path": str(pkg_dir / "main.qml")})
 
 
@@ -606,12 +648,29 @@ def cmd_save_preview(cid: str, tmp_png: str) -> None:
         emit({"ok": False, "error": str(e)})
 
 
+def _publish_live_canvas_rev(cid: str) -> int:
+    import time
+    ts_ms = int(time.time() * 1000)
+    rev_meta = Path("/tmp/sonara_canvas_rev")
+    payload = json.dumps({"id": cid, "rev": ts_ms}, ensure_ascii=False)
+    with open(rev_meta, "w", encoding="utf-8") as f:
+        f.write(payload)
+        f.flush()
+    return ts_ms
+
+
 def cmd_apply(cid: str) -> None:
     if not WORKSHOP_TOOL.is_file():
         emit({"ok": False, "error": "workshop_tool.py not found"})
         return
     r = subprocess.run(["python3", str(WORKSHOP_TOOL), "apply", cid], capture_output=True, text=True, timeout=5)
-    emit({"ok": r.returncode == 0, "stdout": r.stdout.strip(), "stderr": r.stderr.strip()})
+    rev_num = 0
+    if r.returncode == 0:
+        try:
+            rev_num = _publish_live_canvas_rev(cid)
+        except Exception:
+            rev_num = 0
+    emit({"ok": r.returncode == 0, "stdout": r.stdout.strip(), "stderr": r.stderr.strip(), "rev": rev_num})
 
 
 def cmd_watch(cid: str) -> None:
@@ -868,10 +927,11 @@ DSL_VAR_MAP = {
     "ox": "ox", "oy": "oy",
     "radius": "rad",
     "hue": "hueOff",
+    "life_time": "lifeTime", "lifeTime": "lifeTime",
     "layer": "zLayer", "zLayer": "zLayer",
 }
 
-THREAD_CONTROL_FNS = {"sleep_for", "wait", "sleep_until", "wait_until", "loop", "stop_anim"}
+THREAD_CONTROL_FNS = {"sleep_for", "wait", "sleep_until", "wait_until", "loop", "stop_anim", "stop_loop", "break", "despawn", "start_pos", "spawn"}
 
 
 def _canon_fn(name: str) -> str:
@@ -985,7 +1045,7 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
             if paren == 0 and bracket == 0:
                 if ch in (";", "\n"):
                     cur = "".join(buf).strip()
-                    if cur and re.match(r"^(?:loop(?:\s*\([^)]*\))?|if\s*\([^)]*\)|(?:on|on_pass|on_way)\s*\([^)]*\))$", cur):
+                    if cur and re.match(r"^(?:loop(?:\s*\([^)]*\))?|if\s*\([^)]*\)|(?:on|on_pass|on_way|spawn)\s*\([^)]*\))$", cur):
                         j = i + 1
                         while j < n and s[j] in " \t\r\n":
                             j += 1
@@ -1002,6 +1062,7 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
                     m_lp = re.match(r"^loop(?:\s*\(\s*(\d*)\s*\))?$", header)
                     m_if = re.match(r"^if\s*\((.+)\)$", header)
                     m_hb = re.match(r"^(on|on_pass|on_way)\s*\((.+)\)$", header)
+                    m_sp = re.match(r"^spawn\s*\(([^)]*)\)$", header)
                     if m_lp:
                         cnt_s = (m_lp.group(1) or "").strip()
                         cnt = max(1, int(cnt_s)) if cnt_s.isdigit() else 0
@@ -1015,15 +1076,21 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
                         zsense = (hb_args[1] if len(hb_args) >= 2 else "").strip().strip('"').strip("'").lower()
                         if zsense not in ("", "object", "cursor", "click", "window"):
                             if warnings is not None:
-                                warnings.append(f"{ctx_name}: неизвестный режим хитбокса «{zsense}» (object | cursor | click | window)")
+                                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_hb_sense", "Unknown hitbox sense '{sense}' (use: object, cursor, click, window)", sense=zsense))
                             zsense = ""
                         if zname:
                             nodes.append(("hb_block", hb_kind, zname, zsense, body))
                         elif warnings is not None:
-                            warnings.append(f"{ctx_name}: {hb_kind}(name) требует имя хитбокса")
+                            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_hb_req", "{kind}(name) requires a hitbox tag name", kind=hb_kind))
+                    elif m_sp:
+                        sp_t = (m_sp.group(1) or "").strip().strip('"').strip("'")
+                        if sp_t:
+                            nodes.append(("spawn_block", sp_t, body))
+                        elif warnings is not None:
+                            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_spawn_req", "spawn(name) requires a shape, layer name or asset"))
                     else:
                         if warnings is not None:
-                            warnings.append(f"{ctx_name}: неизвестный блок «{header} {{ ... }}» (доступны loop, if, on, on_pass, on_way)")
+                            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unknown_block", "Unknown block '{hdr} { ... }' (use: loop, if, on, on_pass, on_way, spawn)", hdr=header))
                         nodes.extend(body)
                     continue
                 if ch == "}":
@@ -1031,7 +1098,7 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
                     if expect_close:
                         return nodes, i + 1
                     if warnings is not None:
-                        warnings.append(f"{ctx_name}: лишняя закрывающая '}}'")
+                        warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_extra_brace", "Extra closing '}'"))
                     i += 1
                     continue
             buf.append(ch)
@@ -1039,7 +1106,7 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
 
         flush_buf()
         if expect_close and warnings is not None:
-            warnings.append(f"{ctx_name}: не закрыта фигурная скобка '{{'")
+            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unclosed_brace", "Unclosed '{' block ({n})", n=1))
         return nodes, i
 
     ast, _ = parse_block(0, False)
@@ -1049,13 +1116,264 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
 def _ast_uses_thread(nodes: list[tuple]) -> bool:
     for nd in nodes:
         kind = nd[0]
-        if kind in ("loop_block", "if_block"):
+        if kind in ("loop_block", "if_block", "spawn_block"):
             return True
         if kind == "stmt":
+            s0 = nd[1].strip()
+            if s0.startswith("start_pos[") or s0 in ("stop_loop", "stop_loop()", "break", "break()", "despawn", "despawn()"):
+                return True
             mc = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(", nd[1])
             if mc and _canon_fn(mc.group(1)) in THREAD_CONTROL_FNS:
                 return True
     return False
+
+
+
+SPAWN_SHAPE_ALIASES = {
+    "orb": "orb", "circle": "orb",
+    "ring": "ring",
+    "rect": "rect", "square": "rect", "box": "rect",
+    "tri": "tri", "triangle": "tri",
+    "hex": "hex", "hexagon": "hex",
+    "star": "star",
+    "diamond": "diamond", "diam": "diamond",
+    "line": "line",
+    "arc": "arc",
+    "text": "text", "label": "text",
+}
+
+
+def _split_start_pos_entries(body: str) -> list[str]:
+    entries: list[str] = []
+    buf: list[str] = []
+    in_str = None
+    esc = False
+    paren = 0
+    for ch in body:
+        if in_str:
+            buf.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ('"', "'"):
+            in_str = ch
+            buf.append(ch)
+            continue
+        if ch == "(":
+            paren += 1
+            buf.append(ch)
+            continue
+        if ch == ")":
+            paren = max(0, paren - 1)
+            buf.append(ch)
+            continue
+        if paren == 0 and ch in (",", ";", "\n", "\r"):
+            item = "".join(buf).strip()
+            buf.clear()
+            if item:
+                entries.append(item)
+            continue
+        buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        entries.append(tail)
+    return entries
+
+
+def _compile_start_pos(
+    raw_stmt: str,
+    warnings: list[str] | None,
+    ctx_name: str,
+    thread_mode: bool = True,
+) -> list[str]:
+    m = re.match(r"^start_pos\s*\[([\s\S]*)\]$", raw_stmt.strip())
+    if not m:
+        return []
+    out: list[str] = []
+    p = "_th." if thread_mode else ""
+    for entry in _split_start_pos_entries(m.group(1)):
+        if "=" not in entry:
+            if warnings is not None:
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_start_pos_kv", "start_pos expects key=value, got '{val}'", val=entry))
+            continue
+        k_raw, v_raw = entry.split("=", 1)
+        k = k_raw.strip().lower()
+        v = v_raw.strip()
+        if not v:
+            continue
+        if k in ("x", "ox"):
+            if _safe_expr(v):
+                if thread_mode:
+                    out.append(f"_th.ox = root._cx + ({v}) * root._u; _th.dx = 0;")
+                else:
+                    out.append(f"ox = root._cx + ({v}) * root._u;")
+        elif k in ("y", "oy"):
+            if _safe_expr(v):
+                if thread_mode:
+                    out.append(f"_th.oy = root._cy + ({v}) * root._u * root._ySign; _th.dy = 0;")
+                else:
+                    out.append(f"oy = root._cy + ({v}) * root._u * root._ySign;")
+        elif k in ("size", "radius"):
+            if _safe_expr(v):
+                out.append(f"{p}rad = Math.max(12, ({v}) * root._s);")
+        elif k == "scale":
+            if _safe_expr(v):
+                out.append(f"{p}sc = Math.max(0.05, ({v}));")
+        elif k in ("scale_x", "scalex"):
+            if _safe_expr(v):
+                out.append(f"{p}sx = Math.max(0.05, ({v}));")
+        elif k in ("scale_y", "scaley"):
+            if _safe_expr(v):
+                out.append(f"{p}sy = Math.max(0.05, ({v}));")
+        elif k == "rot":
+            m_deg = re.match(r"^(.+?)deg$", v, flags=re.IGNORECASE)
+            if m_deg and _safe_expr(m_deg.group(1).strip()):
+                out.append(f"{p}rot = (({m_deg.group(1).strip()}) * 0.0174532925);")
+            elif _safe_expr(v):
+                out.append(f"{p}rot = ({v});")
+        elif k in ("alpha", "opacity"):
+            if _safe_expr(v):
+                out.append(f"{p}al = Math.max(0, Math.min(1, ({v})));")
+        elif k in ("col", "color"):
+            c_clean = v.strip().strip('"').strip("'")
+            if c_clean.lower() == "accent":
+                out.append(f"{p}mixCol = root.accent; {p}mixAmt = 1.0;")
+            elif re.match(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", c_clean):
+                out.append(f'{p}mixCol = Qt.color("{c_clean}"); {p}mixAmt = 1.0;')
+            elif warnings is not None:
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_start_pos_col", "start_pos col expects #RRGGBB or accent, got '{val}'", val=v))
+        elif k in ("layer", "zlayer", "z"):
+            if _safe_expr(v):
+                out.append(f"{p}zLayer = Math.round({v});")
+        elif k in ("life_time", "lifetime", "life"):
+            if _safe_expr(v):
+                out.append(f"{p}lifeTime = ({v});")
+        elif k in ("text", "txt"):
+            val_js = _compile_print_value(v)
+            if val_js is not None:
+                if thread_mode:
+                    out.append(f"_th.txt = {val_js};")
+                else:
+                    out.append(f"txt = {val_js}; _printed = true;")
+        elif k == "font":
+            out.append(f"{p}fontFam = {json.dumps(_compile_font_arg(v), ensure_ascii=False)};")
+        elif k == "style":
+            st_c = v.strip().strip('"').strip("'").lower()
+            if st_c in ("fill", "outline", "glow") and thread_mode:
+                out.append(f'_th.styleOv = "{st_c}";')
+        elif warnings is not None:
+            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_start_pos_key", "Unknown start_pos key '{key}'", key=k))
+    return out
+
+
+def _resolve_spawn_template(
+    target_raw: str,
+    layer_templates: dict[str, dict] | None,
+    warnings: list[str] | None,
+    ctx_name: str,
+) -> dict:
+    t_clean = str(target_raw or "").strip().strip('"').strip("'")
+    tl = t_clean.lower()
+    if layer_templates and tl in layer_templates:
+        return dict(layer_templates[tl])
+    if tl in SPAWN_SHAPE_ALIASES:
+        sh = SPAWN_SHAPE_ALIASES[tl]
+        return {
+            "type": sh,
+            "size": 140.0,
+            "scaleX": 1.0,
+            "scaleY": 1.0,
+            "baseRot": 0.0,
+            "opacity": 0.9,
+            "color": "",
+            "shapeStyle": "glow" if sh in ("line", "arc") else "fill",
+            "strokeWidth": 4.0,
+            "cornerRadius": 0.18,
+            "zLayer": None,
+            "lifeTime": -1.0,
+            "text": "SONARA" if sh == "text" else "",
+            "font": "JetBrainsMono Nerd Font",
+            "assetFile": "",
+            "assetFlipX": False,
+            "assetFlipY": False,
+        }
+    if re.search(r"\.(png|webp|svg|jpg|jpeg|gif)$", tl):
+        rel = _sanitize_asset_rel(t_clean)
+        return {
+            "type": "asset",
+            "size": 160.0,
+            "scaleX": 1.0,
+            "scaleY": 1.0,
+            "baseRot": 0.0,
+            "opacity": 1.0,
+            "color": "",
+            "shapeStyle": "fill",
+            "strokeWidth": 4.0,
+            "cornerRadius": 0.18,
+            "zLayer": None,
+            "lifeTime": -1.0,
+            "text": "",
+            "font": "JetBrainsMono Nerd Font",
+            "assetFile": rel,
+            "assetFlipX": False,
+            "assetFlipY": False,
+        }
+    if warnings is not None:
+        warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_spawn_unknown", "spawn({name}) — unknown shape, layer or asset", name=t_clean))
+    return {
+        "type": "orb",
+        "size": 140.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "baseRot": 0.0,
+        "opacity": 0.9,
+        "color": "",
+        "shapeStyle": "fill",
+        "strokeWidth": 4.0,
+        "cornerRadius": 0.18,
+        "zLayer": None,
+        "lifeTime": -1.0,
+        "text": "",
+        "font": "JetBrainsMono Nerd Font",
+        "assetFile": "",
+        "assetFlipX": False,
+        "assetFlipY": False,
+    }
+
+
+def _register_spawn_def(
+    sp_target: str,
+    sp_body: list[tuple],
+    ctx_name: str,
+    warnings: list[str] | None,
+    layer_idx: int,
+    spawn_defs: list[dict] | None,
+    layer_templates: dict[str, dict] | None,
+) -> str:
+    if spawn_defs is None:
+        return ""
+    def_id = f"sp_{layer_idx}_{len(spawn_defs)}"
+    tpl = _resolve_spawn_template(sp_target, layer_templates, warnings, ctx_name)
+    body_lines = _compile_thread_coroutine(
+        sp_body,
+        f"{ctx_name}_spawn_{sp_target}",
+        warnings,
+        layer_idx,
+        custom_th_key=def_id,
+        spawn_defs=spawn_defs,
+        layer_templates=layer_templates,
+        spawn_mode=True,
+    )
+    spawn_defs.append({
+        "id": def_id,
+        "tpl": tpl,
+        "body_lines": body_lines,
+    })
+    return def_id
 
 
 def _compile_thread_coroutine(
@@ -1064,12 +1382,16 @@ def _compile_thread_coroutine(
     warnings: list[str] | None,
     layer_idx: int,
     custom_th_key: str | None = None,
+    spawn_defs: list[dict] | None = None,
+    layer_templates: dict[str, dict] | None = None,
+    spawn_mode: bool = False,
 ) -> list[str]:
     th_key = custom_th_key or f"th_{layer_idx}_{ctx_name}"
     top_loop_limit: int | None = None
     steps: list[list[str]] = [[]]
     explicit_loop_at_end = False
     loop_id_seq = [0]
+    loop_exit_patches: list[list[tuple[int, int]]] = []
 
     def cur_step() -> list[str]:
         return steps[-1]
@@ -1088,7 +1410,27 @@ def _compile_thread_coroutine(
 
     def compile_stmt(s: str) -> None:
         nonlocal explicit_loop_at_end
-        m_asg = re.match(r"^(scale|scale_x|scale_y|scaleX|scaleY|alpha|rot|ox|oy|radius|hue|layer|zLayer)\s*(\+=|-=|\*=|=)\s*(.+)$", s)
+        s_clean = s.strip()
+        if s_clean in ("stop_loop", "stop_loop()", "break", "break()"):
+            if loop_exit_patches:
+                cur_step().append("__STOP_LOOP__")
+                loop_exit_patches[-1].append((len(steps) - 1, len(cur_step()) - 1))
+            elif top_loop_limit is not None:
+                cur_step().append("_th.done = true; break;")
+            elif warnings is not None:
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_stop_loop_out", "stop_loop used outside a loop { ... } block"))
+            return
+        if s_clean in ("despawn", "despawn()"):
+            if spawn_mode:
+                cur_step().append("_sp.dead = true; _th.done = true; break;")
+            else:
+                cur_step().append("_th.lifeTime = 0; _th.done = true; break;")
+            return
+        if re.match(r"^start_pos\s*\[", s_clean):
+            for _spl in _compile_start_pos(s_clean, warnings, ctx_name, thread_mode=True):
+                cur_step().append(_spl)
+            return
+        m_asg = re.match(r"^(scale|scale_x|scale_y|scaleX|scaleY|alpha|rot|ox|oy|radius|hue|layer|zLayer|life_time|lifeTime)\s*(\+=|-=|\*=|=)\s*(.+)$", s)
         if m_asg:
             lhs = DSL_VAR_MAP[m_asg.group(1)]
             op = m_asg.group(2)
@@ -1125,13 +1467,13 @@ def _compile_thread_coroutine(
                 else:
                     cur_step().append(f"if (_th.{lhs} === null) _th.{lhs} = {lhs}; _th.{lhs} {op} ({rhs});")
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: небезопасное выражение в «{s}»")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unsafe_expr", "Unsafe expression in '{stmt}'", stmt=s))
             return
 
         m_call = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)$", s)
         if not m_call:
             if warnings is not None:
-                warnings.append(f"{ctx_name}: нераспознанный оператор «{s}»")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_syntax_err", "Syntax error in '{stmt}'", stmt=s))
             return
 
         raw_fn = m_call.group(1)
@@ -1142,7 +1484,7 @@ def _compile_thread_coroutine(
             sec = _parse_wait_seconds(args)
             if sec is None:
                 if warnings is not None:
-                    warnings.append(f"{ctx_name}: sleep_for ожидает (число, s|ms|m), напр. sleep_for(2, s);")
+                    warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_sleep_for", "sleep_for expects (number, s|ms|m), e.g. sleep_for(2, s);"))
                 return
             wait_pc = new_step()
             steps[wait_pc - 1].append(f"_th.wakeT = t + {sec:.4f}; _th.pc = {wait_pc}; break;")
@@ -1153,7 +1495,7 @@ def _compile_thread_coroutine(
         if fn == "sleep_until":
             if not args or not args[0].strip():
                 if warnings is not None:
-                    warnings.append(f'{ctx_name}: sleep_until ожидает (число, s|ms|m) или ("HH:MM:SS")')
+                    warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_sleep_until", 'sleep_until expects (number, s|ms|m) or ("HH:MM:SS")'))
                 return
             a0 = args[0].strip().strip('"').strip("'")
             if re.match(r"^\d{1,2}:\d{2}(:\d{2})?$", a0):
@@ -1168,7 +1510,7 @@ def _compile_thread_coroutine(
                 sec = _parse_wait_seconds(args)
                 if sec is None:
                     if warnings is not None:
-                        warnings.append(f"{ctx_name}: неверный аргумент sleep_until({m_call.group(2)})")
+                        warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_sleep_until_arg", "Invalid argument in sleep_until({arg})", arg=m_call.group(2)))
                     return
                 wait_pc = new_step()
                 steps[wait_pc - 1].append(f"_th.pc = {wait_pc};")
@@ -1194,7 +1536,7 @@ def _compile_thread_coroutine(
             cond_js = _compile_wait_cond(cond_raw)
             if cond_js is None:
                 if warnings is not None:
-                    warnings.append(f"{ctx_name}: небезопасное условие в wait_until({cond_raw})")
+                    warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_wait_until_cond", "Unsafe condition in wait_until({cond})", cond=cond_raw))
                 return
             wait_pc = new_step()
             prep = "_th.waitClickSeq = root.clickSeq; " if "clicked" in cond_raw else ""
@@ -1213,6 +1555,16 @@ def _compile_thread_coroutine(
                 )
             else:
                 cur_step().append("_th.pc = 0; _th.anims = []; _th.pathCfg = null; _th.wakeT = -1; break;")
+            return
+
+        if fn == "spawn":
+            sp_t = (args[0] if len(args) >= 1 else "").strip().strip('"').strip("'")
+            if sp_t:
+                _sid = _register_spawn_def(sp_t, [], ctx_name, warnings, layer_idx, spawn_defs, layer_templates)
+                if _sid:
+                    cur_step().append(f'root.spawnObj("{_sid}", _th.ox !== null ? _th.ox : ox, _th.oy !== null ? _th.oy : oy, _th.mixCol, Math.round(_th.zLayer !== null ? _th.zLayer : zLayer));')
+            elif warnings is not None:
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_spawn_req", "spawn(name) requires a shape, layer name or asset"))
             return
 
         if fn == "stop_anim":
@@ -1242,7 +1594,7 @@ def _compile_thread_coroutine(
                     f"_th.animStartT = t; _th.animDur = Math.max(_th.animDur, {sdur:.3f});"
                 )
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: play_sound ожидает (ИмяЗвука, vol = 0.75)")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_play_sound", "play_sound expects (SoundName, vol = 0.75)"))
             return
 
         if fn in ("print", "println"):
@@ -1262,7 +1614,7 @@ def _compile_thread_coroutine(
             pts = _parse_points_arg(args[0] if len(args) >= 1 else "")
             if not pts:
                 if warnings is not None:
-                    warnings.append(f"{ctx_name}: follow_path ожидает массив [[x1,y1],[x2,y2],...]")
+                    warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_follow_path", "follow_path expects point array [[x1,y1],[x2,y2],...]"))
                 return
             spd_expr = args[1] if len(args) >= 2 and args[1] else "24"
             if not _safe_expr(spd_expr):
@@ -1287,7 +1639,7 @@ def _compile_thread_coroutine(
             if re.match(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", col_raw):
                 cur_step().append(f'_th.mixCol = Qt.color("{col_raw}"); _th.mixAmt = 1.0;')
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: set_color ожидает #RRGGBB")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_set_color", "set_color expects #RRGGBB"))
             return
 
         if fn == "color_mix":
@@ -1379,6 +1731,14 @@ def _compile_thread_coroutine(
                 cur_step().append(f"_th.partGravAdd = ({pg_a});")
             return
 
+        if fn == "proximity":
+            rad_a = args[0] if len(args) >= 1 and args[0] else "25"
+            bst_a = args[1] if len(args) >= 2 and args[1] else "1.0"
+            min_a = args[2] if len(args) >= 3 and args[2] else "0.0"
+            if _safe_expr(rad_a) and _safe_expr(bst_a) and _safe_expr(min_a):
+                cur_step().append(f'_th.anims = _th.anims.filter(a => a.fn !== "proximity"); _th.anims.push({{ fn: "proximity", a0: ({rad_a}), a1: ({bst_a}), a2: ({min_a}), startT: t }});')
+            return
+
         if fn in ("orbit", "float_y", "float_x", "wobble", "breathe", "spin", "pulse", "flicker", "shake", "attract", "repel", "parallax", "orbit_window", "avoid_window"):
             defs = {
                 "orbit": ("10", "1.2"), "float_y": ("3", "1.6"), "float_x": ("3", "1.6"),
@@ -1395,7 +1755,7 @@ def _compile_thread_coroutine(
             return
 
         if warnings is not None:
-            warnings.append(f"{ctx_name}: неизвестная функция «{raw_fn}()» — открой API / Defs")
+            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unknown_fn", "Unknown function '{name}()' — open API tab", name=raw_fn))
 
     def compile_nodes(nodes: list[tuple]) -> None:
         for nd in nodes:
@@ -1407,6 +1767,7 @@ def _compile_thread_coroutine(
                 body = nd[2]
                 lid = loop_id_seq[0]
                 loop_id_seq[0] += 1
+                loop_exit_patches.append([])
                 if cnt > 0:
                     cur_step().append(f"_th.lc[{lid}] = 0;")
                 body_start = new_step()
@@ -1421,14 +1782,20 @@ def _compile_thread_coroutine(
                     )
                 else:
                     cur_step().append(f"_th.pc = {body_start}; break;")
-                    new_step()
+                    after_pc = new_step()
+                for _si, _li in loop_exit_patches.pop():
+                    steps[_si][_li] = f"_th.pc = {after_pc}; continue;"
+            elif kind == "spawn_block":
+                _sid = _register_spawn_def(nd[1], nd[2], ctx_name, warnings, layer_idx, spawn_defs, layer_templates)
+                if _sid:
+                    cur_step().append(f'root.spawnObj("{_sid}", _th.ox !== null ? _th.ox : ox, _th.oy !== null ? _th.oy : oy, _th.mixCol, Math.round(_th.zLayer !== null ? _th.zLayer : zLayer));')
             elif kind == "if_block":
                 cond_raw = str(nd[1])
                 body = nd[2]
                 cond_js = _compile_wait_cond(cond_raw)
                 if cond_js is None:
                     if warnings is not None:
-                        warnings.append(f"{ctx_name}: небезопасное условие в if ({cond_raw})")
+                        warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_if_cond", "Unsafe condition in if ({cond})", cond=cond_raw))
                     continue
                 check_step_idx = len(steps) - 1
                 body_start = new_step()
@@ -1453,8 +1820,8 @@ def _compile_thread_coroutine(
             cur_step().append("_th.done = true; break;")
 
     out: list[str] = [
-        f'const _th = root.getThread("{th_key}");',
-        "if (t > 0.001) for (let _guard = 0; _guard < 24 && !_th.done; _guard++) {",
+        "const _th = _sp.th;" if spawn_mode else f'const _th = root.getThread("{th_key}");',
+        "if (t >= 0) for (let _guard = 0; _guard < 24 && !_th.done; _guard++) {" if spawn_mode else "if (t > 0.001) for (let _guard = 0; _guard < 24 && !_th.done; _guard++) {",
         "    switch (_th.pc) {",
     ]
     for pc_i, slines in enumerate(steps):
@@ -1475,6 +1842,7 @@ def _compile_thread_coroutine(
         "if (_th.al !== null) al = _th.al;",
         "if (_th.rad !== null) rad = _th.rad;",
         "if (_th.zLayer !== null) zLayer = _th.zLayer;",
+        "if (_th.lifeTime !== undefined && _th.lifeTime !== null) lifeTime = _th.lifeTime;",
         "hueOff += _th.hueOff;",
         "if (_th.mixCol !== null) { mixCol = _th.mixCol; mixAmt = _th.mixAmt; }",
         "if (_th.txt !== null) { txt = _th.txt; _printed = true; }",
@@ -1494,6 +1862,7 @@ def _compile_thread_coroutine(
         '    else if (_af.fn === "float_x") { ox += Math.cos(_at * _af.a1) * _af.a0 * root._u; }',
         '    else if (_af.fn === "wobble") { ox += Math.sin(_at * _af.a1) * _af.a0 * root._u; oy += Math.cos(_at * _af.a1 * 1.3) * _af.a0 * root._u * root._ySign; }',
         '    else if (_af.fn === "breathe") { sc += Math.sin(_at * _af.a1) * _af.a0; }',
+        '    else if (_af.fn === "proximity") { if (root.cursorActive && root.inputMode !== "off") { const _pd = Math.hypot(root.cursorX - ox, root.cursorY - oy); al = Math.max(_af.a2, Math.min(1.0, _af.a1 - _pd / Math.max(1.0, _af.a0 * root._u))); } else { al = Math.max(0.0, Math.min(1.0, _af.a2)); } }',
         '    else if (_af.fn === "spin") { rot += _at * _af.a0; }',
         '    else if (_af.fn === "pulse") { sc += bass * _af.a0; }',
         '    else if (_af.fn === "flicker") { al = Math.max(0.08, Math.min(1.0, al * (1.0 - _af.a0 * (0.5 + 0.5 * Math.sin(_at * 19.0))))); }',
@@ -1516,6 +1885,8 @@ def _compile_hitbox_block_list(
     is_round_hb: bool,
     self_hb_tag: str = "",
     self_hb_sense: str = "object",
+    spawn_defs: list[dict] | None = None,
+    layer_templates: dict[str, dict] | None = None,
 ) -> list[str]:
     out_lines: list[str] = []
     is_r_js = "true" if is_round_hb else "false"
@@ -1524,13 +1895,13 @@ def _compile_hitbox_block_list(
         eff_sense = zsense or self_hb_sense or "object"
         if self_hb_tag and zname == self_hb_tag and eff_sense == "object":
             if warnings is not None:
-                warnings.append(f"{ctx_name}: хитбокс «{zname}» в режиме Obj не может взаимодействовать сам с собой — повесь {kind}({zname}) на другой объект или переключи Sense на Cursor / Click / Win")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_hb_self", "Hitbox '{tag}' (Sense: Obj) cannot collide with itself — attach {kind}({tag}) to another object or switch Sense to Cursor / Click / Win", tag=zname, kind=kind))
             continue
         hb_key = f"hb_{layer_idx}_{ctx_name}_{hbi}"
         z_js = json.dumps(zname, ensure_ascii=False)
         s_js = json.dumps(zsense, ensure_ascii=False)
         k_js = json.dumps(hb_key, ensure_ascii=False)
-        uses_th = _ast_uses_thread(body) or any(ch[0] in ("loop_block", "if_block") for ch in body)
+        uses_th = _ast_uses_thread(body) or any(ch[0] in ("loop_block", "if_block", "spawn_block") for ch in body)
 
         out_lines.append("{")
         out_lines.append(
@@ -1539,7 +1910,7 @@ def _compile_hitbox_block_list(
         )
         if kind in ("on_pass", "on_way"):
             ev_prop = "_hb.enter" if kind == "on_pass" else "_hb.exit"
-            th_lines = _compile_thread_coroutine(body, f"{ctx_name}_{kind}{hbi}", warnings, layer_idx, custom_th_key=hb_key)
+            th_lines = _compile_thread_coroutine(body, f"{ctx_name}_{kind}{hbi}", warnings, layer_idx, custom_th_key=hb_key, spawn_defs=spawn_defs, layer_templates=layer_templates)
             out_lines.append(f"    if ({ev_prop}) {{")
             out_lines.append(f"        delete root._thStates[{k_js}];")
             out_lines.append(f"        root._hbActive[{k_js}] = true;")
@@ -1552,7 +1923,7 @@ def _compile_hitbox_block_list(
         else:
             # on(name): активен всё время, пока объект в контакте с зоной
             if uses_th:
-                th_lines = _compile_thread_coroutine(body, f"{ctx_name}_on{hbi}", warnings, layer_idx, custom_th_key=hb_key)
+                th_lines = _compile_thread_coroutine(body, f"{ctx_name}_on{hbi}", warnings, layer_idx, custom_th_key=hb_key, spawn_defs=spawn_defs, layer_templates=layer_templates)
                 out_lines.append("    if (_hb.isClick) {")
                 out_lines.append(f"        if (_hb.enter) {{ delete root._thStates[{k_js}]; root._hbActive[{k_js}] = true; }}")
                 out_lines.append("    } else if (_hb.now) {")
@@ -1567,7 +1938,7 @@ def _compile_hitbox_block_list(
                 out_lines.append("    }")
             else:
                 direct_code = "\n".join(ch[1] + ";" for ch in body if ch[0] == "stmt")
-                d_lines = _compile_trigger_lines(direct_code, f"{ctx_name}_on{hbi}", warnings, layer_idx=layer_idx)
+                d_lines = _compile_trigger_lines(direct_code, f"{ctx_name}_on{hbi}", warnings, layer_idx=layer_idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
                 out_lines.append("    if (_hb.now) {")
                 for dl in d_lines:
                     out_lines.append("        " + dl)
@@ -1584,6 +1955,8 @@ def _compile_hitbox_slot(
     is_round_hb: bool,
     self_hb_tag: str = "",
     self_hb_sense: str = "object",
+    spawn_defs: list[dict] | None = None,
+    layer_templates: dict[str, dict] | None = None,
 ) -> list[str]:
     if not raw_code or not str(raw_code).strip():
         return []
@@ -1593,9 +1966,9 @@ def _compile_hitbox_slot(
     hb_nodes = [nd for nd in ast_nodes if nd[0] == "hb_block"]
     if not hb_nodes:
         if warnings is not None:
-            warnings.append(f"{ctx_name}: используйте on(имя) {{ ... }}, on_pass(имя) {{ ... }} или on_way(имя) {{ ... }}")
+            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_hb_usage", "Use on(name) { ... }, on_pass(name) { ... } or on_way(name) { ... }"))
         return []
-    return _compile_hitbox_block_list(hb_nodes, ctx_name, warnings, layer_idx, is_round_hb, self_hb_tag, self_hb_sense)
+    return _compile_hitbox_block_list(hb_nodes, ctx_name, warnings, layer_idx, is_round_hb, self_hb_tag, self_hb_sense, spawn_defs, layer_templates)
 
 
 def _compile_trigger_lines(
@@ -1605,6 +1978,8 @@ def _compile_trigger_lines(
     layer_idx: int = 0,
     time_sec: float = 0.0,
     time_every: bool = False,
+    spawn_defs: list[dict] | None = None,
+    layer_templates: dict[str, dict] | None = None,
 ) -> list[str]:
     if not raw_code or not str(raw_code).strip():
         return []
@@ -1614,10 +1989,10 @@ def _compile_trigger_lines(
         return []
 
     if ctx_name in ("onTick", "onTime") and _ast_uses_thread(ast_nodes):
-        return _compile_thread_coroutine(ast_nodes, ctx_name, warnings, layer_idx)
+        return _compile_thread_coroutine(ast_nodes, ctx_name, warnings, layer_idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
 
-    stmts = [nd[1] for nd in ast_nodes if nd[0] == "stmt"]
-    if not stmts:
+    work_items = [nd for nd in ast_nodes if nd[0] in ("stmt", "spawn_block")]
+    if not work_items:
         return []
 
     stages: list[tuple[float, list[str]]] = [(0.0, [])]
@@ -1634,9 +2009,27 @@ def _compile_trigger_lines(
         if abs(tl_cur - stages[-1][0]) > 0.0001:
             stages.append((tl_cur, []))
 
-    for s in stmts:
+    for _nd in work_items:
         stmt_counter += 1
-        m_asg = re.match(r"^(scale|scale_x|scale_y|scaleX|scaleY|alpha|rot|ox|oy|radius|hue|layer|zLayer)\s*(\+=|-=|\*=|=)\s*(.+)$", s)
+        if _nd[0] == "spawn_block":
+            _sid = _register_spawn_def(_nd[1], _nd[2], ctx_name, warnings, layer_idx, spawn_defs, layer_templates)
+            if _sid:
+                if ctx_name == "onClick":
+                    emit_line(f'root.spawnObjFromLayer("{_sid}", {layer_idx}, root.clickX, root.clickY);')
+                else:
+                    emit_line(f'root.spawnObj("{_sid}", ox, oy, mixCol, Math.round(zLayer));')
+            continue
+        s = _nd[1]
+        s_clean = s.strip()
+        if s_clean in ("despawn", "despawn()"):
+            if ctx_name != "onClick":
+                emit_line("lifeTime = 0;")
+            continue
+        if re.match(r"^start_pos\s*\[", s_clean):
+            for _spl in _compile_start_pos(s_clean, warnings, ctx_name, thread_mode=False):
+                emit_line(_spl)
+            continue
+        m_asg = re.match(r"^(scale|scale_x|scale_y|scaleX|scaleY|alpha|rot|ox|oy|radius|hue|layer|zLayer|life_time|lifeTime)\s*(\+=|-=|\*=|=)\s*(.+)$", s)
         if m_asg:
             lhs = DSL_VAR_MAP[m_asg.group(1)]
             op = m_asg.group(2)
@@ -1669,17 +2062,28 @@ def _compile_trigger_lines(
                     else:
                         emit_line(f"{lhs} {op} ({rhs});")
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: небезопасное выражение в «{s}»")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unsafe_expr", "Unsafe expression in '{stmt}'", stmt=s))
             continue
 
         m_call = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)$", s)
         if not m_call:
             if warnings is not None:
-                warnings.append(f"{ctx_name}: нераспознанный оператор «{s}»")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_syntax_err", "Syntax error in '{stmt}'", stmt=s))
             continue
 
         raw_fn = m_call.group(1)
         fn = _canon_fn(raw_fn)
+        if fn == "spawn":
+            sp_t = (args[0] if len(args) >= 1 else "").strip().strip('"').strip("'")
+            if sp_t:
+                _sid = _register_spawn_def(sp_t, [], ctx_name, warnings, layer_idx, spawn_defs, layer_templates)
+                if _sid:
+                    if ctx_name == "onClick":
+                        emit_line(f'root.spawnObjFromLayer("{_sid}", {layer_idx}, root.clickX, root.clickY);')
+                    else:
+                        emit_line(f'root.spawnObj("{_sid}", ox, oy, mixCol, Math.round(zLayer));')
+            continue
+
         args = [_subst_mouse_iso_vars(a) for a in _split_top_args(m_call.group(2))]
 
         if fn == "sleep_for":
@@ -1687,7 +2091,7 @@ def _compile_trigger_lines(
             if sec is not None:
                 push_stage(tl_cur + sec)
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: sleep_for ожидает (число, s|ms|m)")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_sleep_for", "sleep_for expects (number, s|ms|m), e.g. sleep_for(2, s);"))
             continue
 
         if fn == "wait_until":
@@ -1714,7 +2118,7 @@ def _compile_trigger_lines(
                 else:
                     emit_line(f"root.playSound({json.dumps(s_rel, ensure_ascii=False)}, ({vol_a}), ({cd_a}));")
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: play_sound ожидает (ИмяЗвука, vol = 0.75)")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_play_sound", "play_sound expects (SoundName, vol = 0.75)"))
             continue
 
         if fn in ("print", "println"):
@@ -1734,7 +2138,7 @@ def _compile_trigger_lines(
             pts = _parse_points_arg(args[0] if len(args) >= 1 else "")
             if not pts:
                 if warnings is not None:
-                    warnings.append(f"{ctx_name}: follow_path ожидает массив [[x1,y1],[x2,y2],...]")
+                    warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_follow_path", "follow_path expects point array [[x1,y1],[x2,y2],...]"))
                 continue
             spd_expr = args[1] if len(args) >= 2 and args[1] else "24"
             if not _safe_expr(spd_expr):
@@ -1833,6 +2237,18 @@ def _compile_trigger_lines(
             if _safe_expr(rad_a) and _safe_expr(str_a):
                 emit_line(f"const _dx = ox - root.cursorX, _dy = oy - root.cursorY, _d = Math.hypot(_dx, _dy); if (_d > 1 && _d < ({rad_a})) {{ const _k = (1 - _d / ({rad_a})) * ({str_a}); ox += (_dx / _d) * _k; oy += (_dy / _d) * _k; }}")
             continue
+        if fn == "proximity":
+            rad_a = args[0] if len(args) >= 1 and args[0] else "25"
+            bst_a = args[1] if len(args) >= 2 and args[1] else "1.0"
+            min_a = args[2] if len(args) >= 3 and args[2] else "0.0"
+            if _safe_expr(rad_a) and _safe_expr(bst_a) and _safe_expr(min_a):
+                emit_line(
+                    f'if (root.cursorActive && root.inputMode !== "off") {{ '
+                    f'const _pd = Math.hypot(root.cursorX - ox, root.cursorY - oy); '
+                    f'al = Math.max(({min_a}), Math.min(1.0, ({bst_a}) - _pd / Math.max(1.0, ({rad_a}) * root._u))); '
+                    f'}} else {{ al = Math.max(0.0, Math.min(1.0, ({min_a}))); }}'
+                )
+            continue
         if fn == "orbit":
             rad_a = args[0] if len(args) >= 1 and args[0] else "10"
             spd_a = args[1] if len(args) >= 2 and args[1] else "1.2"
@@ -1896,7 +2312,7 @@ def _compile_trigger_lines(
                     emit_line(f"root.spawnRipple(_cx, _cy, ({p0}), _cb);")
                     last_anim_end = max(last_anim_end, tl_cur + 0.85)
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: ripple() работает только в слоте onClick")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_click_only", "{name}() works only in onClick / onHitbox", name="ripple"))
             continue
         if fn == "burst":
             if ctx_name == "onClick":
@@ -1905,11 +2321,11 @@ def _compile_trigger_lines(
                     emit_line(f"root.spawnBurst(_cx, _cy, ({c0}));")
                     last_anim_end = max(last_anim_end, tl_cur + 0.70)
             elif warnings is not None:
-                warnings.append(f"{ctx_name}: burst() работает только в слоте onClick")
+                warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_click_only", "{name}() works only in onClick / onHitbox", name="burst"))
             continue
 
         if warnings is not None:
-            warnings.append(f"{ctx_name}: неизвестная функция «{raw_fn}()» — открой API / Defs")
+            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unknown_fn", "Unknown function '{name}()' — open API tab", name=raw_fn))
 
     if ctx_name == "onClick":
         out_click: list[str] = []
@@ -1968,10 +2384,10 @@ def _build_cava_draw_lines(idx: int, obj: dict[str, Any]) -> list[str]:
     mode = str(obj.get("cavaMode") or "bars")
     if mode not in ("bars", "mirror", "led", "peaks", "wave", "radial"):
         mode = "bars"
-    cnt = max(8, min(64, int(obj.get("cavaCount", 32))))
-    gain = max(0.2, min(4.0, float(obj.get("cavaGain", 1.20))))
-    smooth = max(0.0, min(0.94, float(obj.get("cavaSmooth", 0.68))))
-    gap = max(0.04, min(0.80, float(obj.get("cavaGap", 0.28))))
+    cnt = max(2, min(256, int(obj.get("cavaCount", 32))))
+    gain = max(0.05, min(50.0, float(obj.get("cavaGain", 1.20))))
+    smooth = max(0.0, min(0.99, float(obj.get("cavaSmooth", 0.68))))
+    gap = max(0.0, min(0.95, float(obj.get("cavaGap", 0.28))))
     band = str(obj.get("cavaBand") or "full")
     if band not in ("full", "bass", "mid", "high"):
         band = "full"
@@ -1981,8 +2397,8 @@ def _build_cava_draw_lines(idx: int, obj: dict[str, Any]) -> list[str]:
     cmode = str(obj.get("cavaColorMode") or "grad")
     if cmode not in ("solid", "grad", "rainbow", "reactive"):
         cmode = "grad"
-    spin_spd = max(-4.0, min(4.0, float(obj.get("cavaSpin", 0.0))))
-    arc_deg = max(45.0, min(360.0, float(obj.get("cavaArc", 360.0))))
+    spin_spd = max(-50.0, min(50.0, float(obj.get("cavaSpin", 0.0))))
+    arc_deg = max(10.0, min(360.0, float(obj.get("cavaArc", 360.0))))
     rdir = str(obj.get("cavaDir") or "out")
     if rdir not in ("out", "in", "both"):
         rdir = "out"
@@ -2158,7 +2574,7 @@ def _build_particles_draw_lines(idx: int, obj: dict[str, Any]) -> list[str]:
     shape = str(obj.get("partShape") or "glow")
     if shape not in ("dot", "glow", "streak", "star", "ring"):
         shape = "glow"
-    cnt = max(10, min(200, int(obj.get("partCount", 65))))
+    cnt = max(1, min(1000, int(obj.get("partCount", 65))))
     speed = max(5.0, min(1200.0, float(obj.get("partSpeed", 70.0))))
     dir_deg = float(obj.get("partDir", 270.0)) % 360.0
     spread_deg = max(0.0, min(360.0, float(obj.get("partSpread", 360.0))))
@@ -2686,6 +3102,31 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
     click_lines: list[str] = []
     hb_blocks: list[str] = []
     draw_blocks: list[str] = []
+    spawn_defs: list[dict] = []
+    layer_templates: dict[str, dict] = {}
+    for _tobj in objects:
+        if isinstance(_tobj, dict):
+            _tn = str(_tobj.get("name") or "").strip().lower()
+            if _tn and _tn not in layer_templates:
+                layer_templates[_tn] = {
+                    "type": str(_tobj.get("type") or "orb"),
+                    "size": float(_tobj.get("size", 160)),
+                    "scaleX": float(_tobj.get("scaleX", 1.0)),
+                    "scaleY": float(_tobj.get("scaleY", 1.0)),
+                    "baseRot": float(_tobj.get("baseRot", 0.0)),
+                    "opacity": float(_tobj.get("opacity", 0.85)),
+                    "color": str(_tobj.get("color") or ""),
+                    "shapeStyle": str(_tobj.get("shapeStyle") or "fill"),
+                    "strokeWidth": float(_tobj.get("strokeWidth", 4.0)),
+                    "cornerRadius": float(_tobj.get("cornerRadius", 0.18)),
+                    "zLayer": int(round(float(_tobj.get("zLayer", 0)))),
+                    "lifeTime": float(_tobj.get("lifeTime", _tobj.get("life_time", -1.0))),
+                    "text": str(_tobj.get("text") or ""),
+                    "font": str(_tobj.get("font") or "JetBrainsMono Nerd Font"),
+                    "assetFile": _sanitize_asset_rel(str(_tobj.get("assetFile") or "")),
+                    "assetFlipX": bool(_tobj.get("assetFlipX", False)),
+                    "assetFlipY": bool(_tobj.get("assetFlipY", False)),
+                }
     text_items: list[str] = []
 
     for idx, obj in enumerate(objects):
@@ -2703,6 +3144,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
         sw_val = max(1.5, min(32.0, float(obj.get("strokeWidth", 4.0))))
         cr_val = max(0.0, min(0.95, float(obj.get("cornerRadius", 0.18))))
         op = float(obj.get("opacity", 0.85))
+        lt_init = float(obj.get("lifeTime", obj.get("life_time", -1.0)))
         cmode = str(obj.get("colorMode") or "accent")
         ccol = str(obj.get("color") or "#d8a6ff")
         path_pts = obj.get("path") if isinstance(obj.get("path"), list) else []
@@ -2715,7 +3157,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             or (otype == "particles" and str(obj.get("partEmitter") or "box") == "ring")
         )
         if trigs.get("onClick"):
-            _cl = _compile_trigger_lines(str(trigs["onClick"]), "onClick", dsl_warnings, layer_idx=idx)
+            _cl = _compile_trigger_lines(str(trigs["onClick"]), "onClick", dsl_warnings, layer_idx=idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
             if _cl:
                 click_lines.append(f"if (root.hitTestLayer({idx}, root.clickX, root.clickY)) {{")
                 for _c_stmt in _cl:
@@ -2732,7 +3174,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
         lines: list[str] = [
             f"            // Layer #{idx + 1}: {obj.get('name', otype)} ({otype})",
             "            (function() {",
-            f"                let ox = root._cx + ({(ox - _ref_w * 0.5) / _u_ref:.2f}) * root._u, oy = root._cy + ({((oy - _ref_h * 0.5) * _y_sign) / _u_ref:.2f}) * root._u * root._ySign, sc = 1.0, sx = {sx_init:.3f}, sy = {sy_init:.3f}, rot = {base_rot_rad:.4f}, al = {op:.3f}, zLayer = (root._layerOv[{idx}] !== undefined ? root._layerOv[{idx}] : {base_z}), rad = ({sz:.1f}) * root._s, hueOff = 0.0, mixAmt = 0.0, mixCol = null, _printed = false, cavaGainMul = 1.0, cavaSpinAdd = 0.0, partSpeedMul = 1.0, partWindAdd = 0.0, partGravAdd = 0.0, assetRel = {json.dumps(init_asset_rel_0, ensure_ascii=False)}, flipX = {init_fx_0}, flipY = {init_fy_0}, cavaModeOv = '', txt = {json.dumps(init_txt, ensure_ascii=False)}, fontFam = {json.dumps(init_font, ensure_ascii=False)};",
+            f"                let ox = root._cx + ({(ox - _ref_w * 0.5) / _u_ref:.2f}) * root._u, oy = root._cy + ({((oy - _ref_h * 0.5) * _y_sign) / _u_ref:.2f}) * root._u * root._ySign, sc = 1.0, sx = {sx_init:.3f}, sy = {sy_init:.3f}, rot = {base_rot_rad:.4f}, al = {op:.3f}, zLayer = (root._layerOv[{idx}] !== undefined ? root._layerOv[{idx}] : {base_z}), rad = ({sz:.1f}) * root._s, hueOff = 0.0, mixAmt = 0.0, mixCol = null, lifeTime = {lt_init:.3f}, _printed = false, cavaGainMul = 1.0, cavaSpinAdd = 0.0, partSpeedMul = 1.0, partWindAdd = 0.0, partGravAdd = 0.0, assetRel = {json.dumps(init_asset_rel_0, ensure_ascii=False)}, flipX = {init_fx_0}, flipY = {init_fy_0}, cavaModeOv = '', txt = {json.dumps(init_txt, ensure_ascii=False)}, fontFam = {json.dumps(init_font, ensure_ascii=False)};",
         ]
 
         has_dsl_path = any(("follow_path(" in str(v or "") or "followPath(" in str(v or "")) for v in trigs.values())
@@ -2753,9 +3195,9 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             _non_hb_tick = [nd for nd in _tick_ast if nd[0] != "hb_block"]
             if _non_hb_tick:
                 if _ast_uses_thread(_non_hb_tick):
-                    _t_lines = _compile_thread_coroutine(_non_hb_tick, "onTick", dsl_warnings, idx)
+                    _t_lines = _compile_thread_coroutine(_non_hb_tick, "onTick", dsl_warnings, idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
                 else:
-                    _t_lines = _compile_trigger_lines(str(trigs["onTick"]), "onTick", dsl_warnings, layer_idx=idx) if not deferred_hb_from_tick else _compile_thread_coroutine(_non_hb_tick, "onTick", dsl_warnings, idx)
+                    _t_lines = _compile_trigger_lines(str(trigs["onTick"]), "onTick", dsl_warnings, layer_idx=idx, spawn_defs=spawn_defs, layer_templates=layer_templates) if not deferred_hb_from_tick else _compile_thread_coroutine(_non_hb_tick, "onTick", dsl_warnings, idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
                 for tl in _t_lines:
                     lines.append("                " + tl)
 
@@ -2765,7 +3207,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             t_mode = str(obj.get("timeMode") or "after")
             t_mult = 0.001 if t_unit == "ms" else (60.0 if t_unit == "m" else 1.0)
             t_sec = t_val * t_mult
-            t_lines = _compile_trigger_lines(str(trigs["onTime"]), "onTime", dsl_warnings, layer_idx=idx, time_sec=t_sec, time_every=(t_mode == "every"))
+            t_lines = _compile_trigger_lines(str(trigs["onTime"]), "onTime", dsl_warnings, layer_idx=idx, time_sec=t_sec, time_every=(t_mode == "every"), spawn_defs=spawn_defs, layer_templates=layer_templates)
             if t_lines:
                 if t_mode == "every" and t_sec > 0.001:
                     lines.append("                {")
@@ -2787,7 +3229,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             ("onWindow", "root.winRects && root.winRects.length > 0"),
         ):
             if trigs.get(tkey):
-                t_lines = _compile_trigger_lines(str(trigs[tkey]), tkey, dsl_warnings, layer_idx=idx)
+                t_lines = _compile_trigger_lines(str(trigs[tkey]), tkey, dsl_warnings, layer_idx=idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
                 if t_lines:
                     lines.append(f"                if ({cond}) {{")
                     for tl in t_lines:
@@ -2801,6 +3243,14 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
         lines.append("                const r = Math.max(8, rad * sc * 0.5);")
         lines.append(f"                root.updateHitBox({idx}, ox, oy, Math.max(14, r * sx), Math.max(14, r * sy), rot, {'true' if is_round_hb else 'false'}, Math.round(zLayer));")
 
+        lines.append("                if (lifeTime >= 0 && t >= lifeTime) {")
+        lines.append(f"                    delete root._hitBoxes[{idx}];")
+        if otype == "asset":
+            lines.append(f"                    layerObj_{idx}.visible = false;")
+        if has_print:
+            lines.append(f"                    layerTxt_{idx}.visible = false;")
+        lines.append("                    return;")
+        lines.append("                }")
         if otype == "hitbox":
             hb_tag = str(obj.get("hbTag") or obj.get("name") or f"zone_{idx + 1}").strip()
             hb_sense = str(obj.get("hbSense") or "object").strip().lower()
@@ -2811,20 +3261,20 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             lines.append(f"                root.updateHitBox({idx}, ox, oy, _hrx, _hry, rot, {'true' if is_round_hb else 'false'}, Math.round(zLayer));")
             lines.append(f"                root.updateHitboxZone({json.dumps(hb_tag, ensure_ascii=False)}, {idx}, ox, oy, _hrx, _hry, rot, {'true' if is_round_hb else 'false'}, {json.dumps(hb_sense, ensure_ascii=False)});")
             if deferred_hb_from_tick:
-                for _hbl in _compile_hitbox_block_list(deferred_hb_from_tick, "onTick", dsl_warnings, idx, is_round_hb, hb_tag, hb_sense):
+                for _hbl in _compile_hitbox_block_list(deferred_hb_from_tick, "onTick", dsl_warnings, idx, is_round_hb, hb_tag, hb_sense, spawn_defs=spawn_defs, layer_templates=layer_templates):
                     lines.append("                " + _hbl)
             if trigs.get("onHitbox"):
-                for _hbl in _compile_hitbox_slot(str(trigs["onHitbox"]), "onHitbox", dsl_warnings, idx, is_round_hb, hb_tag, hb_sense):
+                for _hbl in _compile_hitbox_slot(str(trigs["onHitbox"]), "onHitbox", dsl_warnings, idx, is_round_hb, hb_tag, hb_sense, spawn_defs=spawn_defs, layer_templates=layer_templates):
                     lines.append("                " + _hbl)
             lines.append("            })();")
             hb_blocks.append("\n".join(lines))
             continue
 
         if deferred_hb_from_tick:
-            for _hbl in _compile_hitbox_block_list(deferred_hb_from_tick, "onTick", dsl_warnings, idx, is_round_hb):
+            for _hbl in _compile_hitbox_block_list(deferred_hb_from_tick, "onTick", dsl_warnings, idx, is_round_hb, spawn_defs=spawn_defs, layer_templates=layer_templates):
                 lines.append("                " + _hbl)
         if trigs.get("onHitbox"):
-            for _hbl in _compile_hitbox_slot(str(trigs["onHitbox"]), "onHitbox", dsl_warnings, idx, is_round_hb):
+            for _hbl in _compile_hitbox_slot(str(trigs["onHitbox"]), "onHitbox", dsl_warnings, idx, is_round_hb, spawn_defs=spawn_defs, layer_templates=layer_templates):
                 lines.append("                " + _hbl)
 
         lines.append(f"                const _effZ = Math.round(zLayer) * 1000 + {idx};")
@@ -3063,6 +3513,46 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
         click_lines.append("// No onClick triggers defined")
 
     click_body = "\n        ".join(click_lines)
+    spawn_runners_parts: list[str] = []
+    for _sd in spawn_defs:
+        _sid = _sd["id"]
+        _tp = _sd["tpl"]
+        _st_type = _tp["type"]
+        _st_sz = float(_tp["size"])
+        _st_sx = float(_tp["scaleX"])
+        _st_sy = float(_tp["scaleY"])
+        _st_rot = float(_tp["baseRot"]) * 0.0174532925
+        _st_op = float(_tp["opacity"])
+        _st_col = str(_tp["color"] or "")
+        _st_style = str(_tp["shapeStyle"] or "fill")
+        _st_sw = float(_tp["strokeWidth"])
+        _st_cr = float(_tp["cornerRadius"])
+        _st_lt = float(_tp["lifeTime"])
+        _st_txt = str(_tp["text"] or "")
+        _st_font = str(_tp["font"] or "JetBrainsMono Nerd Font")
+        _st_asset = str(_tp["assetFile"] or "")
+        _st_fx = "true" if _tp.get("assetFlipX") else "false"
+        _st_fy = "true" if _tp.get("assetFlipY") else "false"
+        _st_zl_expr = str(int(_tp["zLayer"])) if _tp["zLayer"] is not None else "_sp.zLayer"
+        _base_col_js = f'Qt.color("{_st_col}")' if re.match(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", _st_col) else "(_sp.col || root.accent)"
+        _body_ind = "\n".join("            " + _bl for _bl in _sd["body_lines"])
+        spawn_runners_parts.append(
+            f'        "{_sid}": function(_sp, bass, _drawQueue) {{\n'
+            "            const t = Math.max(0, root.t - _sp.bornT);\n"
+            f"            let ox = _sp.ox, oy = _sp.oy, sc = 1.0, sx = {_st_sx:.3f}, sy = {_st_sy:.3f}, rot = {_st_rot:.4f}, al = {_st_op:.3f}, rad = ({_st_sz:.1f}) * root._s, zLayer = {_st_zl_expr}, hueOff = 0.0, mixAmt = 0.0, mixCol = null, lifeTime = {_st_lt:.3f}, _printed = false, cavaGainMul = 1.0, cavaSpinAdd = 0.0, partSpeedMul = 1.0, partWindAdd = 0.0, partGravAdd = 0.0, assetRel = {json.dumps(_st_asset, ensure_ascii=False)}, flipX = {_st_fx}, flipY = {_st_fy}, cavaModeOv = '', txt = {json.dumps(_st_txt, ensure_ascii=False)}, fontFam = {json.dumps(_st_font, ensure_ascii=False)};\n"
+            f"{_body_ind}\n"
+            "            if (_sp.dead || (lifeTime >= 0 && t >= lifeTime)) { _sp.dead = true; return; }\n"
+            f"            let col = {_base_col_js};\n"
+            "            if (mixCol && mixAmt > 0.001) { const k = Math.max(0, Math.min(1, mixAmt)); col = Qt.rgba(col.r*(1-k)+mixCol.r*k, col.g*(1-k)+mixCol.g*k, col.b*(1-k)+mixCol.b*k, 1.0); }\n"
+            "            if (Math.abs(hueOff) > 0.0005) { col = Qt.hsla((col.hslHue + hueOff % 1 + 1) % 1, col.hslSaturation, col.hslLightness, 1.0); }\n"
+            "            const r = Math.max(4, rad * 0.5 * Math.max(0.05, sc));\n"
+            f"            const _stOv = (_sp.th && _sp.th.styleOv) ? _sp.th.styleOv : {json.dumps(_st_style, ensure_ascii=False)};\n"
+            "            const _effZ = Math.round(zLayer) * 1000 + 500;\n"
+            f"            _drawQueue.push({{ z: _effZ, ord: 10000 + _sp.seq, draw: function(ctx) {{ root.drawPrimitiveShape(ctx, {json.dumps(_st_type, ensure_ascii=False)}, _stOv, {_st_sw:.1f}, {_st_cr:.3f}, ox, oy, r, sx, sy, rot, al, col, txt, fontFam, assetRel, flipX, flipY); }} }});\n"
+            "        }"
+        )
+    spawn_runners_js = "{\n" + ",\n".join(spawn_runners_parts) + "\n    }" if spawn_runners_parts else "{}"
+
     all_blocks = hb_blocks + draw_blocks
     draw_body = "\n\n".join(all_blocks) if all_blocks else "            // Clean canvas"
     text_items_qml = ("\n\n" + "\n\n".join(text_items)) if text_items else ""
@@ -3398,6 +3888,7 @@ Item {{
         for (const k in _hbActive) delete _hbActive[k]
         for (const k in _hbClickSeq) delete _hbClickSeq[k]
         for (const k in _hbZoneKeys) delete _hbZoneKeys[k]
+        _spawns = []
         for (const k in _soundAtState) delete _soundAtState[k]
         for (const k in _soundCd) delete _soundCd[k]
         for (const k in _partStates) delete _partStates[k]
@@ -3426,6 +3917,168 @@ Item {{
     // Живые хитбоксы слоёв для точечного onClick (круглый/эллиптический для orb/ring/arc/radial + прямоугольный с поворотом)
     property var _layerOv: ({{}})
     property var _hbZones: ({{}})
+    property var _spawns: []
+    property int _spawnSeq: 0
+    property var _spawnRunners: ({spawn_runners_js})
+
+    function _makeSpawnTh() {{
+        return {{
+            pc: 0, wakeT: -1, animStartT: 0, animDur: 0, waitClickSeq: 0,
+            loopsDone: 0, done: false, lc: {{}},
+            ox: null, oy: null, dx: 0, dy: 0, sc: null, sx: null, sy: null,
+            rot: null, al: null, rad: null, zLayer: null, lifeTime: null, styleOv: null,
+            hueOff: 0, mixCol: null, mixAmt: 0, txt: null, fontFam: null,
+            assetRel: null, flipX: null, flipY: null,
+            cavaGainMul: 1.0, cavaSpinAdd: 0.0, cavaModeOv: "",
+            partSpeedMul: 1.0, partWindAdd: 0.0, partGravAdd: 0.0,
+            pathCfg: null, anims: []
+        }}
+    }}
+
+    function spawnObj(defId, ox, oy, col, zLayer) {{
+        if (!defId || !_spawnRunners[defId]) return
+        if (_spawns.length >= 64) _spawns.shift()
+        _spawnSeq += 1
+        _spawns.push({{
+            id: defId,
+            seq: _spawnSeq,
+            bornT: root.t,
+            ox: (ox !== undefined && ox !== null) ? Number(ox) : root._cx,
+            oy: (oy !== undefined && oy !== null) ? Number(oy) : root._cy,
+            col: col || root.accent,
+            zLayer: (zLayer !== undefined && zLayer !== null) ? Math.round(zLayer) : 0,
+            dead: false,
+            th: _makeSpawnTh()
+        }})
+    }}
+
+    function spawnObjFromLayer(defId, layerIdx, fx, fy) {{
+        const hb = _hitBoxes[layerIdx]
+        const sx = hb ? hb.x : ((fx !== undefined) ? fx : root._cx)
+        const sy = hb ? hb.y : ((fy !== undefined) ? fy : root._cy)
+        const zl = hb ? Math.round(hb.z || 0) : 0
+        spawnObj(defId, sx, sy, root.accent, zl)
+    }}
+
+    function drawPrimitiveShape(ctx, otype, shStyle, swVal, crVal, ox, oy, r, sx, sy, rot, al, col, txt, fontFam, assetRel, flipX, flipY) {{
+        if (al <= 0.004 || r <= 0.5) return
+        if (otype === "text") {{
+            const s = String(txt || "")
+            if (!s) return
+            ctx.save()
+            ctx.translate(ox, oy)
+            if (rot !== 0) ctx.rotate(rot)
+            if (sx !== 1.0 || sy !== 1.0) ctx.scale(sx, sy)
+            const px = Math.max(10, Math.round(r * 0.65))
+            ctx.font = "bold " + px + "px '" + String(fontFam || "JetBrainsMono Nerd Font") + "'"
+            ctx.textAlign = "center"
+            ctx.textBaseline = "middle"
+            ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, Math.min(1, al))
+            const lines = s.split("\\n")
+            const lh = px * 1.2
+            const y0 = -(lines.length - 1) * lh * 0.5
+            for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 0, y0 + i * lh)
+            ctx.restore()
+            return
+        }}
+        if (otype === "asset" && assetRel) {{
+            const u = Qt.resolvedUrl(assetRel)
+            const cv = ctx.canvas
+            if (cv && !cv.isImageLoaded(u)) {{
+                cv.loadImage(u)
+                return
+            }}
+            ctx.save()
+            ctx.translate(ox, oy)
+            if (rot !== 0) ctx.rotate(rot)
+            ctx.scale((flipX ? -1 : 1) * sx, (flipY ? -1 : 1) * sy)
+            ctx.globalAlpha = Math.max(0, Math.min(1, al))
+            ctx.drawImage(u, -r, -r, r * 2, r * 2)
+            ctx.restore()
+            return
+        }}
+        ctx.save()
+        ctx.translate(ox, oy)
+        if (rot !== 0) ctx.rotate(rot)
+        if (sx !== 1.0 || sy !== 1.0) ctx.scale(sx, sy)
+        if (otype === "orb") {{
+            const g = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r)
+            g.addColorStop(0.0, Qt.rgba(col.r, col.g, col.b, Math.min(1, al)))
+            g.addColorStop(0.55, Qt.rgba(col.r, col.g, col.b, al * 0.42))
+            g.addColorStop(1.0, Qt.rgba(col.r, col.g, col.b, 0.0))
+            ctx.fillStyle = g
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill()
+        }} else if (otype === "ring") {{
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2)
+            ctx.lineWidth = Math.max(1.5, swVal)
+            ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, Math.min(1, al))
+            ctx.stroke()
+            ctx.beginPath(); ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2)
+            ctx.lineWidth = 1.6
+            ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, al * 0.45)
+            ctx.stroke()
+        }} else {{
+            if (otype === "rect") {{
+                const _rr = Math.min(r * 0.98, r * crVal)
+                ctx.beginPath()
+                ctx.moveTo(-r + _rr, -r); ctx.lineTo(r - _rr, -r); ctx.quadraticCurveTo(r, -r, r, -r + _rr)
+                ctx.lineTo(r, r - _rr); ctx.quadraticCurveTo(r, r, r - _rr, r)
+                ctx.lineTo(-r + _rr, r); ctx.quadraticCurveTo(-r, r, -r, r - _rr)
+                ctx.lineTo(-r, -r + _rr); ctx.quadraticCurveTo(-r, -r, -r + _rr, -r); ctx.closePath()
+            }} else if (otype === "tri") {{
+                ctx.beginPath()
+                for (let k = 0; k < 3; k++) {{ const a = -Math.PI * 0.5 + k * (Math.PI * 2 / 3); if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r) }}
+                ctx.closePath()
+            }} else if (otype === "hex") {{
+                ctx.beginPath()
+                for (let k = 0; k < 6; k++) {{ const a = k * (Math.PI / 3); if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r) }}
+                ctx.closePath()
+            }} else if (otype === "star") {{
+                ctx.beginPath()
+                for (let k = 0; k < 10; k++) {{ const a = -Math.PI * 0.5 + k * (Math.PI / 5); const sr = (k % 2 === 0) ? r : (r * 0.44); if (k === 0) ctx.moveTo(Math.cos(a) * sr, Math.sin(a) * sr); else ctx.lineTo(Math.cos(a) * sr, Math.sin(a) * sr) }}
+                ctx.closePath()
+            }} else if (otype === "diamond") {{
+                ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath()
+            }} else if (otype === "line") {{
+                ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.lineCap = "round"
+            }} else if (otype === "arc") {{
+                ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI * 0.78, Math.PI * 0.22); ctx.lineCap = "round"
+            }}
+            if (otype === "line" || otype === "arc") {{
+                if (shStyle === "glow") {{
+                    ctx.lineWidth = Math.max(4, swVal * 2.6)
+                    ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, al * 0.24); ctx.stroke()
+                }}
+                ctx.lineWidth = Math.max(2, swVal)
+                ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, Math.min(1, al)); ctx.stroke()
+            }} else if (shStyle === "outline") {{
+                ctx.lineWidth = Math.max(1.5, swVal)
+                ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, Math.min(1, al)); ctx.stroke()
+            }} else if (shStyle === "glow") {{
+                ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, al * 0.24); ctx.fill()
+                ctx.lineWidth = Math.max(1.5, swVal)
+                ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, Math.min(1, al)); ctx.stroke()
+            }} else {{
+                ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, Math.min(1, al)); ctx.fill()
+            }}
+        }}
+        ctx.restore()
+    }}
+
+    function _stepSpawns(bass, _drawQueue) {{
+        if (!_spawns || _spawns.length === 0) return
+        const alive = []
+        for (let i = 0; i < _spawns.length; i++) {{
+            const sp = _spawns[i]
+            if (!sp || sp.dead) continue
+            const fn = _spawnRunners[sp.id]
+            if (!fn) continue
+            fn(sp, bass, _drawQueue)
+            if (!sp.dead) alive.push(sp)
+        }}
+        _spawns = alive
+    }}
+
     property var _hbPrev: ({{}})
     property var _hbActive: ({{}})
     property var _hbClickSeq: ({{}})
@@ -3704,6 +4357,7 @@ Item {{
 
 {draw_body}
 
+        root._stepSpawns(bass, _drawQueue);
         _drawQueue.sort(function(a, b) {{ return (a.z - b.z) || (a.ord - b.ord); }});
         const _bCnt = {band_count}
         const _bQueues = new Array(_bCnt + 1)

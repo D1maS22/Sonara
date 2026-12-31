@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/83dd56f6-9e7f-47b2-a7ac-bd0140534a11
 * **3×3 Spatial Grid or 1..9 Strip** — wrap-around 2D workspace navigation with smooth `WsTransition` animations, switchable anytime.
 * **Built-in Clipboard & Notes** — `cliphist` history (text & images) + checklist notes with pinning, available across all 4 profiles.
 * **Strictly Optional AI Companion (`<hostname>d`)** — BYOK cloud APIs (NVIDIA NIM, Google AI Studio, OpenRouter, Groq, Mistral) and/or local **Ollama**, with `local`/`shared` SQLite memory isolation, optional voice/vision, and automatic support for external CLI agents (`agy` / `opencode`) if installed. By default, the daemon inherits your machine hostname (`<hostname>d`). **Sonara works 100% without AI** — disable it during install (`--no-ai`) or anytime in Settings to stop the daemon and show Clipboard & Notes instead.
-* **7 Built-in Locales** — live switching with zero restarts: `en`, `uk`, `ru`, `zh_TW` (繁體中文 臺灣), `ja`, `ko`, `tr`.
+* **11 Built-in Locales** — live switching with zero restarts (auto-discovered from `locales/*.json`): `en`, `uk`, `ru`, `pl`, `de`, `es`, `pt_BR`, `zh_TW` (繁體中文 臺灣), `ja`, `ko`, `tr`.
 
 ---
 

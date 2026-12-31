@@ -6,6 +6,16 @@ Item {
 
     property var objects: []
     property int selectedIdx: -1
+    property var selectedIndices: []
+    property bool marqueeActive: false
+    property real marqueeX1: 0
+    property real marqueeY1: 0
+    property real marqueeX2: 0
+    property real marqueeY2: 0
+    property bool _marqueeAdditive: false
+    property var _marqueeBaseSel: []
+    property var _groupDragSnap: []
+    property var _groupStartBox: null
     property color accent: "#d8a6ff"
     property var i18n: ({})
     property int i18nRev: 0
@@ -67,6 +77,10 @@ Item {
     property int hoverIdx: -1
 
     signal selectObject(int idx)
+    signal toggleSelectObject(int idx)
+    signal setSelection(var indices, int primaryIdx)
+    signal batchTransformObjects(var updates)
+    signal beginEdit()
     signal moveObject(int idx, real nx, real ny)
     signal resizeObject(int idx, real nsize)
     signal transformObject(int idx, real nx, real ny, real nsize, real nsx, real nsy)
@@ -218,6 +232,46 @@ Item {
         return arr
     }
 
+    onSelectedIndicesChanged: wireCanvas.requestPaint()
+
+    function activeSelection() {
+        const out = []
+        const seen = {}
+        const src = (selectedIndices && selectedIndices.length > 0) ? selectedIndices : (selectedIdx >= 0 ? [selectedIdx] : [])
+        for (let i = 0; i < src.length; i++) {
+            const k = Number(src[i])
+            if (k >= 0 && k < objects.length && !seen[k]) {
+                seen[k] = true
+                out.push(k)
+            }
+        }
+        return out
+    }
+
+    function isIdxSelected(idx) {
+        return activeSelection().indexOf(idx) >= 0
+    }
+
+    function groupBox(indices) {
+        const arr = indices || activeSelection()
+        let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9
+        let cnt = 0
+        for (let k = 0; k < arr.length; k++) {
+            const o = objects[arr[k]]
+            if (!o || o.visible === false) continue
+            const b = objBox(o)
+            if (b.bx < minX) minX = b.bx
+            if (b.by < minY) minY = b.by
+            if (b.bx + b.w > maxX) maxX = b.bx + b.w
+            if (b.by + b.h > maxY) maxY = b.by + b.h
+            cnt++
+        }
+        if (cnt === 0) return null
+        const w = Math.max(24, maxX - minX)
+        const h = Math.max(24, maxY - minY)
+        return { bx: minX, by: minY, w: w, h: h, ox: minX + w * 0.5, oy: minY + h * 0.5, count: cnt }
+    }
+
     function hitTest(mx, my) {
         if (toolMode === "test") {
             const ordT = sortedObjIndicesDesc()
@@ -232,29 +286,55 @@ Item {
             return { kind: "" }
         }
 
-        if (toolMode === "scale" && selObj && selObj.visible !== false) {
-            const b = objBox(selObj)
-            const handles = [
-                { id: "br", x: b.bx + b.w, y: b.by + b.h },
-                { id: "tl", x: b.bx,       y: b.by },
-                { id: "tr", x: b.bx + b.w, y: b.by },
-                { id: "bl", x: b.bx,       y: b.by + b.h },
-                { id: "r",  x: b.bx + b.w, y: b.oy },
-                { id: "l",  x: b.bx,       y: b.oy },
-                { id: "b",  x: b.ox,       y: b.by + b.h },
-                { id: "t",  x: b.ox,       y: b.by }
-            ]
-            for (let h = 0; h < handles.length; h++) {
-                if (Math.hypot(mx - handles[h].x, my - handles[h].y) <= 24) {
-                    return { kind: "objScale", handle: handles[h].id, objIdx: selectedIdx }
+        const sel = activeSelection()
+
+        if (toolMode === "scale") {
+            if (sel.length >= 2) {
+                const gb = groupBox(sel)
+                if (gb) {
+                    const gHandles = [
+                        { id: "br", x: gb.bx + gb.w, y: gb.by + gb.h },
+                        { id: "tl", x: gb.bx,        y: gb.by },
+                        { id: "tr", x: gb.bx + gb.w, y: gb.by },
+                        { id: "bl", x: gb.bx,        y: gb.by + gb.h },
+                        { id: "r",  x: gb.bx + gb.w, y: gb.oy },
+                        { id: "l",  x: gb.bx,        y: gb.oy },
+                        { id: "b",  x: gb.ox,        y: gb.by + gb.h },
+                        { id: "t",  x: gb.ox,        y: gb.by }
+                    ]
+                    for (let h = 0; h < gHandles.length; h++) {
+                        if (Math.hypot(mx - gHandles[h].x, my - gHandles[h].y) <= 24) {
+                            return { kind: "groupScale", handle: gHandles[h].id, objIdx: selectedIdx }
+                        }
+                    }
+                    if (mx >= gb.bx && mx <= gb.bx + gb.w && my >= gb.by && my <= gb.by + gb.h) {
+                        return { kind: "groupScale", handle: "body", objIdx: selectedIdx }
+                    }
                 }
-            }
-            if (pointInObjHitbox(selObj, mx, my)) {
-                return { kind: "objScale", handle: "body", objIdx: selectedIdx }
+            } else if (selObj && selObj.visible !== false) {
+                const b = objBox(selObj)
+                const handles = [
+                    { id: "br", x: b.bx + b.w, y: b.by + b.h },
+                    { id: "tl", x: b.bx,       y: b.by },
+                    { id: "tr", x: b.bx + b.w, y: b.by },
+                    { id: "bl", x: b.bx,       y: b.by + b.h },
+                    { id: "r",  x: b.bx + b.w, y: b.oy },
+                    { id: "l",  x: b.bx,       y: b.oy },
+                    { id: "b",  x: b.ox,       y: b.by + b.h },
+                    { id: "t",  x: b.ox,       y: b.by }
+                ]
+                for (let h = 0; h < handles.length; h++) {
+                    if (Math.hypot(mx - handles[h].x, my - handles[h].y) <= 24) {
+                        return { kind: "objScale", handle: handles[h].id, objIdx: selectedIdx }
+                    }
+                }
+                if (pointInObjHitbox(selObj, mx, my)) {
+                    return { kind: "objScale", handle: "body", objIdx: selectedIdx }
+                }
             }
         }
 
-        if (toolMode === "move" && selPath.length >= 2) {
+        if (toolMode === "move" && sel.length <= 1 && selPath.length >= 2) {
             for (let i = selPath.length - 1; i >= 0; i--) {
                 const pt = selPath[i]
                 if (Math.hypot(mx - Number(pt[0]), my - Number(pt[1])) <= 24) {
@@ -487,10 +567,12 @@ Item {
                 ctx.restore()
             }
 
+            const _selArr = ulStage.activeSelection()
+            const isMultiSel = (_selArr.length >= 2)
             for (let i = 0; i < ulStage.objects.length; i++) {
                 const o = ulStage.objects[i]
                 if (!o || o.visible === false) continue
-                const isSel = (i === ulStage.selectedIdx)
+                const isSel = ulStage.isIdxSelected(i)
                 const box = ulStage.liveObjBox(i, o)
                 const ox = box.ox
                 const oy = box.oy
@@ -558,7 +640,7 @@ Item {
                         ctx.textAlign = "left"
                         ctx.textBaseline = "bottom"
                         ctx.fillStyle = "#bae6fd"
-                        ctx.fillText("Path: " + plen + "px · " + spd + " px/s · " + md + " (" + secs + "s) · LMB move / RMB del", o.path[0][0] + 18, o.path[0][1] - 18)
+                        ctx.fillText(ulStage.tr("studio_stage_path_hud", "Path: {len}px · {spd} %H/s · {mode} ({sec}s) · LMB move / MMB del", { len: plen, spd: spd, mode: md, sec: secs }), o.path[0][0] + 18, o.path[0][1] - 18)
                     }
                     ctx.restore()
                 }
@@ -626,7 +708,7 @@ Item {
                 ctx.strokeStyle = isSel ? (isScale ? "#38bdf8" : ulStage.accent) : "#55ffffff"
                 ctx.stroke()
 
-                if (isSel && isScale && box.round) {
+                if (isSel && isScale && !isMultiSel && box.round) {
                     ctx.save()
                     ctx.setLineDash([7, 6])
                     drawRoundRect(ctx, box.bx, box.by, box.w, box.h, 8)
@@ -636,7 +718,7 @@ Item {
                     ctx.restore()
                 }
 
-                const lbl = String(o.name || o.type || "Layer") + (isSel && isScale ? "  [SCALE]" : "")
+                const lbl = String(o.name || o.type || "Layer") + (isSel && isScale && !isMultiSel ? "  [SCALE]" : "")
                 ctx.font = "bold 14px 'JetBrainsMono Nerd Font'"
                 const tw = ctx.measureText(lbl).width
                 const pw = tw + 18
@@ -649,7 +731,7 @@ Item {
                 ctx.fillStyle = isSel ? "#0d0f16" : "#e6e8f2"
                 ctx.fillText(lbl, ox, box.by - ph * 0.5 - 14)
 
-                if (isSel) {
+                if (isSel && !isMultiSel) {
                     const pivHot = isScale && (ulStage.dragMode === "objScale" && ulStage.dragFromCenter)
                     ctx.beginPath()
                     ctx.moveTo(ox - (isScale ? 12 : 7), oy); ctx.lineTo(ox + (isScale ? 12 : 7), oy)
@@ -736,7 +818,120 @@ Item {
                 ctx.restore()
             }
 
-            if (ulStage.toolMode === "move" && ulStage.selPath.length >= 2) {
+            if (!isTest && isMultiSel) {
+                const gb = ulStage.groupBox(_selArr)
+                if (gb) {
+                    ctx.save()
+                    if (ctx.setLineDash) ctx.setLineDash([10, 6])
+                    drawRoundRect(ctx, gb.bx, gb.by, gb.w, gb.h, 8)
+                    ctx.fillStyle = Qt.rgba(ulStage.accent.r, ulStage.accent.g, ulStage.accent.b, (ulStage.dragMode === "groupMove" || ulStage.dragMode === "groupScale") ? 0.11 : 0.04)
+                    ctx.fill()
+                    ctx.lineWidth = isScale ? 2.6 : 2.2
+                    ctx.strokeStyle = isScale ? "#38bdf8" : ulStage.accent
+                    ctx.stroke()
+                    if (ctx.setLineDash) ctx.setLineDash([])
+
+                    const gLbl = "⬚ Group (" + gb.count + ")" + (isScale ? "  [SCALE]" : "  [MOVE]")
+                    ctx.font = "bold 14px 'JetBrainsMono Nerd Font'"
+                    const gtw = ctx.measureText(gLbl).width + 20
+                    drawRoundRect(ctx, gb.ox - gtw * 0.5, gb.by - 38, gtw, 24, 6)
+                    ctx.fillStyle = isScale ? "#38bdf8" : ulStage.accent
+                    ctx.fill()
+                    ctx.textAlign = "center"
+                    ctx.textBaseline = "middle"
+                    ctx.fillStyle = "#0d0f16"
+                    ctx.fillText(gLbl, gb.ox, gb.by - 26)
+
+                    const gPivHot = isScale && (ulStage.dragMode === "groupScale" && ulStage.dragFromCenter)
+                    ctx.beginPath()
+                    ctx.moveTo(gb.ox - 12, gb.oy); ctx.lineTo(gb.ox + 12, gb.oy)
+                    ctx.moveTo(gb.ox, gb.oy - 12); ctx.lineTo(gb.ox, gb.oy + 12)
+                    ctx.lineWidth = gPivHot ? 2.6 : 1.8
+                    ctx.strokeStyle = gPivHot ? "#f9e2af" : "#ccffffff"
+                    ctx.stroke()
+                    ctx.beginPath()
+                    ctx.arc(gb.ox, gb.oy, gPivHot ? 6.5 : 4.5, 0, Math.PI * 2)
+                    ctx.strokeStyle = gPivHot ? "#f9e2af" : (isScale ? "#38bdf8" : ulStage.accent)
+                    ctx.stroke()
+
+                    if (isScale) {
+                        const gCorners = [
+                            { id: "tl", x: gb.bx,        y: gb.by },
+                            { id: "tr", x: gb.bx + gb.w, y: gb.by },
+                            { id: "bl", x: gb.bx,        y: gb.by + gb.h },
+                            { id: "br", x: gb.bx + gb.w, y: gb.by + gb.h }
+                        ]
+                        for (let c = 0; c < gCorners.length; c++) {
+                            const ch = gCorners[c]
+                            const hot = (ulStage.dragMode === "groupScale" && ulStage.dragHandle === ch.id) || (ulStage.hoverKind === "groupScale" && ulStage.hoverHandle === ch.id)
+                            ctx.beginPath()
+                            ctx.arc(ch.x, ch.y, hot ? 12.5 : 9.5, 0, Math.PI * 2)
+                            ctx.fillStyle = hot ? "#ffffff" : ulStage.accent
+                            ctx.fill()
+                            ctx.lineWidth = 2.2
+                            ctx.strokeStyle = hot ? ulStage.accent : "#ffffff"
+                            ctx.stroke()
+                        }
+                        const gxSides = [
+                            { id: "l", x: gb.bx,        y: gb.oy },
+                            { id: "r", x: gb.bx + gb.w, y: gb.oy }
+                        ]
+                        for (let s = 0; s < gxSides.length; s++) {
+                            const sh = gxSides[s]
+                            const hot = (ulStage.dragMode === "groupScale" && ulStage.dragHandle === sh.id) || (ulStage.hoverKind === "groupScale" && ulStage.hoverHandle === sh.id)
+                            const rw = hot ? 12 : 9, rh = hot ? 30 : 24
+                            drawRoundRect(ctx, sh.x - rw * 0.5, sh.y - rh * 0.5, rw, rh, 4)
+                            ctx.fillStyle = hot ? "#ffffff" : "#38bdf8"
+                            ctx.fill()
+                            ctx.lineWidth = 2.0; ctx.strokeStyle = hot ? "#38bdf8" : "#0b1220"; ctx.stroke()
+                        }
+                        const gySides = [
+                            { id: "t", x: gb.ox, y: gb.by },
+                            { id: "b", x: gb.ox, y: gb.by + gb.h }
+                        ]
+                        for (let s = 0; s < gySides.length; s++) {
+                            const sh = gySides[s]
+                            const hot = (ulStage.dragMode === "groupScale" && ulStage.dragHandle === sh.id) || (ulStage.hoverKind === "groupScale" && ulStage.hoverHandle === sh.id)
+                            const rw = hot ? 30 : 24, rh = hot ? 12 : 9
+                            drawRoundRect(ctx, sh.x - rw * 0.5, sh.y - rh * 0.5, rw, rh, 4)
+                            ctx.fillStyle = hot ? "#ffffff" : "#4ade80"
+                            ctx.fill()
+                            ctx.lineWidth = 2.0; ctx.strokeStyle = hot ? "#4ade80" : "#0b1220"; ctx.stroke()
+                        }
+                        const pivTxt = (ulStage.dragMode === "groupScale" ? ulStage.dragFromCenter : (ulStage.scalePivot === "center")) ? "⊕ Center" : "◰ Edge"
+                        const gHud = "Group (" + gb.count + ") · W: " + Math.round(gb.w) + "px · H: " + Math.round(gb.h) + "px · " + pivTxt + " · Shift: free · 0: 1:1"
+                        ctx.font = "bold 13px 'JetBrainsMono Nerd Font'"
+                        const ghw = ctx.measureText(gHud).width + 20
+                        drawRoundRect(ctx, gb.ox - ghw * 0.5, gb.by + gb.h + 14, ghw, 26, 7)
+                        ctx.fillStyle = "#e8090d1a"; ctx.fill()
+                        ctx.lineWidth = 1.4; ctx.strokeStyle = ulStage.dragMode === "groupScale" ? "#f9e2af" : "#6638bdf8"; ctx.stroke()
+                        ctx.textAlign = "center"; ctx.textBaseline = "middle"
+                        ctx.fillStyle = ulStage.dragMode === "groupScale" ? "#f9e2af" : "#bae6fd"
+                        ctx.fillText(gHud, gb.ox, gb.by + gb.h + 27)
+                    }
+                    ctx.restore()
+                }
+            }
+
+            if (ulStage.marqueeActive) {
+                const mx0 = Math.min(ulStage.marqueeX1, ulStage.marqueeX2)
+                const my0 = Math.min(ulStage.marqueeY1, ulStage.marqueeY2)
+                const mw = Math.abs(ulStage.marqueeX2 - ulStage.marqueeX1)
+                const mh = Math.abs(ulStage.marqueeY2 - ulStage.marqueeY1)
+                if (mw > 3 || mh > 3) {
+                    ctx.save()
+                    ctx.fillStyle = Qt.rgba(ulStage.accent.r, ulStage.accent.g, ulStage.accent.b, 0.14)
+                    ctx.fillRect(mx0, my0, mw, mh)
+                    if (ctx.setLineDash) ctx.setLineDash([8, 5])
+                    ctx.lineWidth = 2.0
+                    ctx.strokeStyle = ulStage.accent
+                    ctx.strokeRect(mx0, my0, mw, mh)
+                    if (ctx.setLineDash) ctx.setLineDash([])
+                    ctx.restore()
+                }
+            }
+
+            if (ulStage.toolMode === "move" && !isMultiSel && ulStage.selPath.length >= 2) {
                 const pts = ulStage.selPath
                 const closed = (ulStage.selPathMode === "loop")
                 const segs = closed ? pts.length : (pts.length - 1)
@@ -787,7 +982,7 @@ Item {
             }
 
             if (isTest) {
-                const msg = "󰐊  TEST MODE — Click directly ON objects for onClick · Hover highlights exact hitbox  (V: Move · S: Scale)"
+                const msg = ulStage.tr("studio_stage_test_banner", "󰐊  TEST MODE — Click directly ON objects for onClick · Hover highlights exact hitbox  (V: Move · S: Scale)")
                 ctx.save()
                 ctx.font = "bold 14px 'JetBrainsMono Nerd Font'"
                 const mw = ctx.measureText(msg).width + 26
@@ -824,36 +1019,62 @@ Item {
         hoverEnabled: true
         preventStealing: true
         propagateComposedEvents: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
 
         cursorShape: {
             if (ulStage.toolMode === "test") return (ulStage.hoverKind === "testObj") ? Qt.PointingHandCursor : Qt.ArrowCursor
-            const h = (ulStage.dragMode === "objScale") ? ulStage.dragHandle : ((ulStage.hoverKind === "objScale") ? ulStage.hoverHandle : "")
+            const h = (ulStage.dragMode === "objScale" || ulStage.dragMode === "groupScale")
+                ? ulStage.dragHandle
+                : ((ulStage.hoverKind === "objScale" || ulStage.hoverKind === "groupScale") ? ulStage.hoverHandle : "")
             if (h === "l" || h === "r") return Qt.SizeHorCursor
             if (h === "t" || h === "b") return Qt.SizeVerCursor
             if (h === "tl" || h === "br") return Qt.SizeFDiagCursor
             if (h === "tr" || h === "bl") return Qt.SizeBDiagCursor
             if (h === "body") return Qt.SizeAllCursor
-            if (ulStage.dragMode === "pathNode" || ulStage.dragMode === "objMove") return Qt.ClosedHandCursor
-            if (ulStage.dragMode === "lasso") return Qt.CrossCursor
+            if (ulStage.dragMode === "pathNode" || ulStage.dragMode === "objMove" || ulStage.dragMode === "groupMove") return Qt.ClosedHandCursor
+            if (ulStage.dragMode === "lasso" || ulStage.dragMode === "marquee") return Qt.CrossCursor
             if (ulStage.hoverKind === "pathNode" || ulStage.hoverKind === "objMove") return Qt.OpenHandCursor
             if (ulStage.hoverKind === "pathMid") return Qt.PointingHandCursor
             return Qt.ArrowCursor
+        }
+
+        function snapshotGroup(sel) {
+            const snap = []
+            for (let k = 0; k < sel.length; k++) {
+                const idx = sel[k]
+                const o = ulStage.objects[idx]
+                if (!o || o.visible === false) continue
+                const b = ulStage.objBox(o)
+                snap.push({ idx: idx, x: b.ox, y: b.oy, size: b.sz, sx: b.sx, sy: b.sy })
+            }
+            return snap
+        }
+
+        function pickTopObjAt(mx, my) {
+            const ord = ulStage.sortedObjIndicesDesc()
+            for (let oi = 0; oi < ord.length; oi++) {
+                const i = ord[oi]
+                const o = ulStage.objects[i]
+                if (!o || o.visible === false) continue
+                if (ulStage.pointInObjHitbox(o, mx, my, i)) return i
+            }
+            return -1
         }
 
         onPressed: m => {
             ulStage.forceActiveFocus()
 
             if (ulStage.toolMode === "test") {
-                const btn = (m.button === Qt.RightButton) ? 2 : 1
+                const btn = (m.button === Qt.RightButton) ? 2 : (m.button === Qt.MiddleButton ? 3 : 1)
                 ulStage.testStageHover(m.x, m.y, true)
                 ulStage.testStageClick(m.x, m.y, btn)
                 return
             }
 
             const hit = ulStage.hitTest(m.x, m.y)
+            const shiftHeld = (m.modifiers & Qt.ShiftModifier) !== 0
 
-            if (m.button === Qt.RightButton) {
+            if (m.button === Qt.MiddleButton) {
                 if (ulStage.toolMode === "move" && hit.kind === "pathNode" && ulStage.selPath.length > 2) {
                     ulStage.removePathPoint(hit.objIdx, hit.ptIdx)
                     return
@@ -865,6 +1086,7 @@ Item {
                 wireCanvas.requestPaint()
                 return
             }
+            if (m.button !== Qt.LeftButton) return
 
             if (hit.kind === "pathNode") {
                 ulStage.dragMode = "pathNode"
@@ -883,9 +1105,45 @@ Item {
                 return
             }
 
+            if (hit.kind === "groupScale") {
+                if (shiftHeld && hit.handle === "body") {
+                    const oi = pickTopObjAt(m.x, m.y)
+                    if (oi >= 0) {
+                        ulStage.toggleSelectObject(oi)
+                        wireCanvas.requestPaint()
+                        return
+                    }
+                }
+                const sel = ulStage.activeSelection()
+                const gb = ulStage.groupBox(sel)
+                if (!gb) return
+                ulStage.beginEdit()
+                ulStage._groupDragSnap = snapshotGroup(sel)
+                ulStage._groupStartBox = gb
+                ulStage.dragMode = "groupScale"
+                ulStage.dragHandle = hit.handle
+                ulStage.dragObjIdx = ulStage.selectedIdx
+                ulStage.dragStartMouseX = m.x
+                ulStage.dragStartMouseY = m.y
+                ulStage.dragStartDist = Math.max(24, Math.hypot(m.x - gb.ox, m.y - gb.oy))
+                const altHeld = (m.modifiers & Qt.AltModifier) !== 0
+                ulStage.dragFromCenter = (ulStage.scalePivot === "center") ? !altHeld : altHeld
+                wireCanvas.requestPaint()
+                return
+            }
+
             if (hit.kind === "objScale") {
+                if (shiftHeld && hit.handle === "body") {
+                    const oi = pickTopObjAt(m.x, m.y)
+                    if (oi >= 0) {
+                        ulStage.toggleSelectObject(oi)
+                        wireCanvas.requestPaint()
+                        return
+                    }
+                }
                 const o = ulStage.objects[hit.objIdx]
                 if (!o) return
+                ulStage.beginEdit()
                 const b = ulStage.objBox(o)
                 ulStage.dragMode = "objScale"
                 ulStage.dragHandle = hit.handle
@@ -905,21 +1163,49 @@ Item {
             }
 
             if (hit.kind === "objMove") {
+                if (shiftHeld) {
+                    ulStage.toggleSelectObject(hit.objIdx)
+                    wireCanvas.requestPaint()
+                    return
+                }
+                const curSel = ulStage.activeSelection()
+                if (curSel.length >= 2 && curSel.indexOf(hit.objIdx) >= 0) {
+                    if (ulStage.toolMode === "scale") {
+                        wireCanvas.requestPaint()
+                        return
+                    }
+                    ulStage.beginEdit()
+                    ulStage._groupDragSnap = snapshotGroup(curSel)
+                    ulStage.dragMode = "groupMove"
+                    ulStage.dragStartMouseX = m.x
+                    ulStage.dragStartMouseY = m.y
+                    wireCanvas.requestPaint()
+                    return
+                }
                 ulStage.selectObject(hit.objIdx)
                 if (ulStage.toolMode === "scale") {
                     wireCanvas.requestPaint()
                     return
                 }
                 const o = ulStage.objects[hit.objIdx]
+                ulStage.beginEdit()
                 ulStage.dragMode = "objMove"
                 ulStage.dragObjIdx = hit.objIdx
-                ulStage.dragOffX = Number(o.x || 960) - m.x
-                ulStage.dragOffY = Number(o.y || 540) - m.y
+                ulStage.dragOffX = Number(o.x || ulStage.canvasW * 0.5) - m.x
+                ulStage.dragOffY = Number(o.y || ulStage.canvasH * 0.5) - m.y
                 wireCanvas.requestPaint()
                 return
             }
 
-            m.accepted = false
+            ulStage.dragMode = "marquee"
+            ulStage.marqueeActive = true
+            ulStage.marqueeX1 = m.x
+            ulStage.marqueeY1 = m.y
+            ulStage.marqueeX2 = m.x
+            ulStage.marqueeY2 = m.y
+            ulStage._marqueeAdditive = shiftHeld
+            ulStage._marqueeBaseSel = shiftHeld ? ulStage.activeSelection() : []
+            wireCanvas.requestPaint()
         }
 
         onPositionChanged: m => {
@@ -932,6 +1218,28 @@ Item {
                     ulStage.hoverIdx = tIdx
                     wireCanvas.requestPaint()
                 }
+                return
+            }
+
+            if (ulStage.dragMode === "marquee") {
+                ulStage.marqueeX2 = m.x
+                ulStage.marqueeY2 = m.y
+                const x0 = Math.min(ulStage.marqueeX1, ulStage.marqueeX2)
+                const y0 = Math.min(ulStage.marqueeY1, ulStage.marqueeY2)
+                const x1 = Math.max(ulStage.marqueeX1, ulStage.marqueeX2)
+                const y1 = Math.max(ulStage.marqueeY1, ulStage.marqueeY2)
+                if (Math.hypot(x1 - x0, y1 - y0) >= 6) {
+                    const picked = ulStage._marqueeAdditive ? ulStage._marqueeBaseSel.slice(0) : []
+                    for (let i = 0; i < ulStage.objects.length; i++) {
+                        const o = ulStage.objects[i]
+                        if (!o || o.visible === false) continue
+                        const b = ulStage.objBox(o)
+                        const overlap = !(b.bx + b.w < x0 || b.bx > x1 || b.by + b.h < y0 || b.by > y1)
+                        if (overlap && picked.indexOf(i) < 0) picked.push(i)
+                    }
+                    ulStage.setSelection(picked, picked.length > 0 ? picked[picked.length - 1] : -1)
+                }
+                wireCanvas.requestPaint()
                 return
             }
 
@@ -948,16 +1256,112 @@ Item {
             }
 
             if (ulStage.dragMode === "pathNode") {
-                const nx = Math.max(20, Math.min(1900, Math.round(m.x)))
-                const ny = Math.max(20, Math.min(1060, Math.round(m.y)))
+                const nx = Math.max(20, Math.min(ulStage.canvasW - 20, Math.round(m.x)))
+                const ny = Math.max(20, Math.min(ulStage.canvasH - 20, Math.round(m.y)))
                 ulStage.movePathPoint(ulStage.dragObjIdx, ulStage.dragPtIdx, nx, ny)
                 return
             }
 
+            if (ulStage.dragMode === "groupMove") {
+                const dx = m.x - ulStage.dragStartMouseX
+                const dy = m.y - ulStage.dragStartMouseY
+                const snap = ulStage._groupDragSnap || []
+                const updates = []
+                for (let k = 0; k < snap.length; k++) {
+                    const it = snap[k]
+                    updates.push({
+                        idx: it.idx,
+                        x: Math.max(20, Math.min(ulStage.canvasW - 20, Math.round(it.x + dx))),
+                        y: Math.max(20, Math.min(ulStage.canvasH - 20, Math.round(it.y + dy)))
+                    })
+                }
+                ulStage.batchTransformObjects(updates)
+                return
+            }
+
             if (ulStage.dragMode === "objMove") {
-                const nx = Math.max(40, Math.min(1880, Math.round(m.x + ulStage.dragOffX)))
-                const ny = Math.max(40, Math.min(1040, Math.round(m.y + ulStage.dragOffY)))
+                const nx = Math.max(40, Math.min(ulStage.canvasW - 40, Math.round(m.x + ulStage.dragOffX)))
+                const ny = Math.max(40, Math.min(ulStage.canvasH - 40, Math.round(m.y + ulStage.dragOffY)))
                 ulStage.moveObject(ulStage.dragObjIdx, nx, ny)
+                return
+            }
+
+            if (ulStage.dragMode === "groupScale") {
+                const gb = ulStage._groupStartBox
+                const snap = ulStage._groupDragSnap || []
+                if (!gb || snap.length === 0) return
+                const h = ulStage.dragHandle
+                const initW = Math.max(24, gb.w)
+                const initH = Math.max(24, gb.h)
+                const altHeld = (m.modifiers & Qt.AltModifier) !== 0
+                const fromCenter = (ulStage.scalePivot === "center") ? !altHeld : altHeld
+                ulStage.dragFromCenter = fromCenter
+                const shiftHeld = (m.modifiers & Qt.ShiftModifier) !== 0
+
+                let pivX = gb.ox
+                let pivY = gb.oy
+                let fx = 1.0
+                let fy = 1.0
+                let isUniform = false
+
+                if (h === "body") {
+                    const curD = Math.max(12, Math.hypot(m.x - gb.ox, m.y - gb.oy))
+                    const ratio = Math.max(0.12, Math.min(6.0, curD / Math.max(24, ulStage.dragStartDist)))
+                    fx = ratio; fy = ratio; isUniform = true
+                } else {
+                    const affectsX = (h === "l" || h === "r" || h === "tl" || h === "tr" || h === "bl" || h === "br")
+                    const affectsY = (h === "t" || h === "b" || h === "tl" || h === "tr" || h === "bl" || h === "br")
+                    const isCorner = affectsX && affectsY
+
+                    if (fromCenter) {
+                        if (affectsX) fx = Math.max(0.12, Math.min(6.0, (Math.abs(m.x - gb.ox) * 2.0) / initW))
+                        if (affectsY) fy = Math.max(0.12, Math.min(6.0, (Math.abs(m.y - gb.oy) * 2.0) / initH))
+                    } else {
+                        if (h === "r" || h === "tr" || h === "br") {
+                            pivX = gb.bx
+                            fx = Math.max(0.12, Math.min(6.0, (m.x - pivX) / initW))
+                        } else if (h === "l" || h === "tl" || h === "bl") {
+                            pivX = gb.bx + gb.w
+                            fx = Math.max(0.12, Math.min(6.0, (pivX - m.x) / initW))
+                        }
+                        if (h === "b" || h === "bl" || h === "br") {
+                            pivY = gb.by
+                            fy = Math.max(0.12, Math.min(6.0, (m.y - pivY) / initH))
+                        } else if (h === "t" || h === "tl" || h === "tr") {
+                            pivY = gb.by + gb.h
+                            fy = Math.max(0.12, Math.min(6.0, (pivY - m.y) / initH))
+                        }
+                    }
+
+                    if (isCorner && !shiftHeld) {
+                        const uni = Math.max(fx, fy)
+                        fx = uni; fy = uni; isUniform = true
+                    }
+                }
+
+                const updates = []
+                for (let k = 0; k < snap.length; k++) {
+                    const it = snap[k]
+                    const nx = Math.max(20, Math.min(ulStage.canvasW - 20, Math.round(pivX + (it.x - pivX) * fx)))
+                    const ny = Math.max(20, Math.min(ulStage.canvasH - 20, Math.round(pivY + (it.y - pivY) * fy)))
+                    if (isUniform) {
+                        const rawSz = it.size * fx
+                        const newSz = Math.max(24, Math.min(900, Math.round(rawSz)))
+                        const rem = rawSz / Math.max(1, newSz)
+                        updates.push({
+                            idx: it.idx, x: nx, y: ny, size: newSz,
+                            scaleX: Math.max(0.15, Math.min(6.0, it.sx * rem)),
+                            scaleY: Math.max(0.15, Math.min(6.0, it.sy * rem))
+                        })
+                    } else {
+                        updates.push({
+                            idx: it.idx, x: nx, y: ny, size: it.size,
+                            scaleX: Math.max(0.15, Math.min(6.0, it.sx * fx)),
+                            scaleY: Math.max(0.15, Math.min(6.0, it.sy * fy))
+                        })
+                    }
+                }
+                ulStage.batchTransformObjects(updates)
                 return
             }
 
@@ -993,25 +1397,25 @@ Item {
                 let newH = initH
 
                 if (fromCenter) {
-                    if (affectsX) newW = Math.max(36, Math.min(1840, Math.abs(m.x - ulStage.dragStartObjX) * 2.0))
-                    if (affectsY) newH = Math.max(36, Math.min(1040, Math.abs(m.y - ulStage.dragStartObjY) * 2.0))
+                    if (affectsX) newW = Math.max(36, Math.min(ulStage.canvasW - 80, Math.abs(m.x - ulStage.dragStartObjX) * 2.0))
+                    if (affectsY) newH = Math.max(36, Math.min(ulStage.canvasH - 40, Math.abs(m.y - ulStage.dragStartObjY) * 2.0))
                 } else {
                     if (h === "r" || h === "tr" || h === "br") {
                         const leftEdge = ulStage.dragStartObjX - initW * 0.5
-                        newW = Math.max(36, Math.min(1840, m.x - leftEdge))
+                        newW = Math.max(36, Math.min(ulStage.canvasW - 80, m.x - leftEdge))
                         newX = leftEdge + newW * 0.5
                     } else if (h === "l" || h === "tl" || h === "bl") {
                         const rightEdge = ulStage.dragStartObjX + initW * 0.5
-                        newW = Math.max(36, Math.min(1840, rightEdge - m.x))
+                        newW = Math.max(36, Math.min(ulStage.canvasW - 80, rightEdge - m.x))
                         newX = rightEdge - newW * 0.5
                     }
                     if (h === "b" || h === "bl" || h === "br") {
                         const topEdge = ulStage.dragStartObjY - initH * 0.5
-                        newH = Math.max(36, Math.min(1040, m.y - topEdge))
+                        newH = Math.max(36, Math.min(ulStage.canvasH - 40, m.y - topEdge))
                         newY = topEdge + newH * 0.5
                     } else if (h === "t" || h === "tl" || h === "tr") {
                         const botEdge = ulStage.dragStartObjY + initH * 0.5
-                        newH = Math.max(36, Math.min(1040, botEdge - m.y))
+                        newH = Math.max(36, Math.min(ulStage.canvasH - 40, botEdge - m.y))
                         newY = botEdge - newH * 0.5
                     }
                 }
@@ -1034,8 +1438,8 @@ Item {
 
                 ulStage.transformObject(
                     ulStage.dragObjIdx,
-                    Math.round(Math.max(20, Math.min(1900, newX))),
-                    Math.round(Math.max(20, Math.min(1060, newY))),
+                    Math.round(Math.max(20, Math.min(ulStage.canvasW - 20, newX))),
+                    Math.round(Math.max(20, Math.min(ulStage.canvasH - 20, newY))),
                     newSz,
                     newSx,
                     newSy
@@ -1055,6 +1459,13 @@ Item {
         }
 
         onReleased: {
+            if (ulStage.dragMode === "marquee") {
+                const dist = Math.hypot(ulStage.marqueeX2 - ulStage.marqueeX1, ulStage.marqueeY2 - ulStage.marqueeY1)
+                if (dist < 6 && !ulStage._marqueeAdditive) {
+                    ulStage.setSelection([], -1)
+                }
+                ulStage.marqueeActive = false
+            }
             if (ulStage.dragMode === "lasso") {
                 ulStage.drawingLasso = false
                 if (ulStage.selectedIdx >= 0 && ulStage.lassoPts.length >= 2) {
@@ -1067,16 +1478,21 @@ Item {
             ulStage.dragHandle = ""
             ulStage.dragObjIdx = -1
             ulStage.dragPtIdx = -1
+            ulStage._groupDragSnap = []
+            ulStage._groupStartBox = null
             wireCanvas.requestPaint()
         }
 
         onCanceled: {
+            ulStage.marqueeActive = false
             ulStage.drawingLasso = false
             ulStage.lassoPts = []
             ulStage.dragMode = ""
             ulStage.dragHandle = ""
             ulStage.dragObjIdx = -1
             ulStage.dragPtIdx = -1
+            ulStage._groupDragSnap = []
+            ulStage._groupStartBox = null
             wireCanvas.requestPaint()
         }
 

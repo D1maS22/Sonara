@@ -183,21 +183,21 @@ Item {
     function peekDefinitionAt(pos, explicitSym) {
         const sym = explicitSym || wordAtPosition(pos)
         if (!sym) {
-            defTitle = "No symbol under cursor"
+            defTitle = pane.tr("studio_def_no_sym", "No symbol under cursor")
             defKind = "info"
             defSource = ""
             defLine = -1
-            defBody = "// Поставь курсор на имя функции, свойства или CANVAS_API переменной и нажми F12 / Alt+F12 / K"
+            defBody = pane.tr("studio_def_hint", "// Place the cursor on a function, property, or CANVAS_API variable and press F12 / Alt+F12 / K")
             defOpen = true
             return
         }
         const hit = findDefinition(sym)
         if (!hit) {
             defTitle = sym
-            defKind = "not found"
+            defKind = pane.tr("studio_def_not_found", "not found")
             defSource = pane.fileName
             defLine = -1
-            defBody = "// Определение для '" + sym + "' не найдено в текущем файле или CANVAS_API v1.1"
+            defBody = pane.tr("studio_def_missing", "// Definition for '{sym}' not found in this file or CANVAS_API v1.1", { sym: sym })
             defOpen = true
             return
         }
