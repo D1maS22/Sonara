@@ -712,6 +712,9 @@ def fetch_catalog(lang: str = "ru", force_refresh: bool = False) -> dict[str, An
             "installedVersion": loc["version"] if loc else "",
             "updateAvailable": bool(loc and loc["version"] != rem_ver),
             "files": entry.get("files") or {},
+            "archive": str(entry.get("archive") or (entry.get("files") or {}).get("archive") or (entry.get("files") or {}).get("zip") or ""),
+            "sha256": str(entry.get("sha256") or (entry.get("files") or {}).get("sha256") or ""),
+            "sizeKB": entry.get("sizeKB", 0),
             "baseUrl": base_url,
         })
 
@@ -722,6 +725,62 @@ def fetch_catalog(lang: str = "ru", force_refresh: bool = False) -> dict[str, An
         "indexUrl": url,
         "items": out_items,
     }
+
+
+def _fetch_archive_bytes(url: str, max_bytes: int = 32 * 1024 * 1024, timeout: int = 30) -> bytes:
+    if not url.startswith(("https://", "file://")):
+        raise ValueError("Unsupported archive URL scheme")
+    req = urllib.request.Request(url, headers={"User-Agent": "Sonara-Workshop/1.1"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        chunks = []
+        total = 0
+        while True:
+            buf = resp.read(65536)
+            if not buf:
+                break
+            total += len(buf)
+            if total > max_bytes:
+                raise ValueError(f"Archive exceeds {max_bytes // (1024 * 1024)} MB limit")
+            chunks.append(buf)
+        return b"".join(chunks)
+
+
+def _extract_canvas_zip(zip_bytes: bytes, cid: str, tmp_dir: str, max_uncompressed: int = 64 * 1024 * 1024) -> None:
+    import io
+    import zipfile
+    prefix = cid + "/"
+    total_out = 0
+    tmp_real = os.path.realpath(tmp_dir)
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        infos = zf.infolist()
+        if not infos:
+            raise ValueError("Empty archive")
+        has_prefixed = all(
+            (i.filename == cid or i.filename.startswith(prefix))
+            for i in infos if not i.is_dir()
+        )
+        for info in infos:
+            raw_name = info.filename.replace("\\", "/")
+            if not raw_name or raw_name.endswith("/"):
+                continue
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
+            rel = raw_name[len(prefix):] if (has_prefixed and raw_name.startswith(prefix)) else raw_name
+            rel = rel.lstrip("/")
+            parts = [p for p in rel.split("/") if p]
+            if not parts or any(p in (".", "..") for p in parts):
+                raise ValueError(f"Unsafe archive path: {raw_name}")
+            if any(p.startswith(".") or ".bak" in p.lower() or "_bak" in p.lower() for p in parts):
+                continue
+            total_out += info.file_size
+            if total_out > max_uncompressed:
+                raise ValueError("Archive uncompressed size limit exceeded")
+            dst = os.path.realpath(os.path.join(tmp_dir, *parts))
+            if not (dst == tmp_real or dst.startswith(tmp_real + os.sep)):
+                raise ValueError(f"Path traversal blocked: {raw_name}")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with zf.open(info, "r") as src_f, open(dst, "wb") as dst_f:
+                shutil.copyfileobj(src_f, dst_f)
 
 
 def install_canvas(cid: str, lang: str = "ru") -> dict[str, Any]:
@@ -738,6 +797,8 @@ def install_canvas(cid: str, lang: str = "ru") -> dict[str, Any]:
 
     base_url = entry["baseUrl"]
     files = entry.get("files") or {}
+    archive_rel = str(entry.get("archive") or files.get("archive") or files.get("zip") or "").strip()
+    archive_sha = str(entry.get("sha256") or files.get("sha256") or "").strip()
     manifest_rel = files.get("manifest") or f"scenes/{cid}/manifest.json"
     main_rel = files.get("main") or f"scenes/{cid}/main.qml"
     preview_rel = files.get("preview") or f"scenes/{cid}/preview.png"
@@ -749,34 +810,65 @@ def install_canvas(cid: str, lang: str = "ru") -> dict[str, Any]:
     os.makedirs(CANVAS_DIR, exist_ok=True)
     tmp_dir = tempfile.mkdtemp(dir=CANVAS_DIR, prefix=f".install_{cid}_")
     try:
-        manifest_bytes = fetch_bytes(resolve_u(manifest_rel))
-        manifest = json.loads(manifest_bytes.decode("utf-8"))
-        if not isinstance(manifest, dict):
-            return {"ok": False, "code": "err_bad_manifest", "id": cid}
+        if archive_rel:
+            zip_bytes = _fetch_archive_bytes(resolve_u(archive_rel))
+            if archive_sha:
+                actual_sha = hashlib.sha256(zip_bytes).hexdigest()
+                if actual_sha.lower() != archive_sha.lower():
+                    return {"ok": False, "code": "err_checksum_mismatch", "id": cid}
 
-        qml_bytes = fetch_bytes(resolve_u(main_rel))
-        if expected_sha:
-            actual_sha = hashlib.sha256(qml_bytes).hexdigest()
-            if actual_sha.lower() != str(expected_sha).lower():
-                return {"ok": False, "code": "err_checksum_mismatch", "id": cid}
+            _extract_canvas_zip(zip_bytes, cid, tmp_dir)
 
-        val = validate_qml_source(qml_bytes.decode("utf-8", errors="ignore"))
-        if not val["safe"]:
-            return {"ok": False, "code": "err_sandbox_blocked", "id": cid, "issues": val["issues"]}
+            man_p = os.path.join(tmp_dir, "manifest.json")
+            if not os.path.isfile(man_p):
+                return {"ok": False, "code": "err_bad_manifest", "id": cid}
+            with open(man_p, "r", encoding="utf-8") as mf:
+                manifest = json.load(mf)
+            if not isinstance(manifest, dict):
+                return {"ok": False, "code": "err_bad_manifest", "id": cid}
 
-        entry_name = os.path.basename(str(manifest.get("entry") or "main.qml"))
-        with open(os.path.join(tmp_dir, "manifest.json"), "wb") as f:
-            f.write(manifest_bytes)
-        with open(os.path.join(tmp_dir, entry_name), "wb") as f:
-            f.write(qml_bytes)
+            entry_name = os.path.basename(str(manifest.get("entry") or "main.qml"))
+            entry_p = os.path.join(tmp_dir, entry_name)
+            if not os.path.isfile(entry_p):
+                return {"ok": False, "code": "err_install_failed", "id": cid, "detail": f"Missing {entry_name} in archive"}
 
-        try:
-            prev_bytes = fetch_bytes(resolve_u(preview_rel))
-            prev_name = os.path.basename(str(manifest.get("preview") or "preview.png"))
-            with open(os.path.join(tmp_dir, prev_name), "wb") as f:
-                f.write(prev_bytes)
-        except Exception:
-            pass
+            for r_dir, _dirs, r_files in os.walk(tmp_dir):
+                for fn in r_files:
+                    if fn.lower().endswith(".qml"):
+                        qp = os.path.join(r_dir, fn)
+                        with open(qp, "r", encoding="utf-8", errors="ignore") as qf:
+                            val = validate_qml_source(qf.read())
+                        if not val["safe"]:
+                            return {"ok": False, "code": "err_sandbox_blocked", "id": cid, "issues": val["issues"]}
+        else:
+            manifest_bytes = fetch_bytes(resolve_u(manifest_rel))
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+            if not isinstance(manifest, dict):
+                return {"ok": False, "code": "err_bad_manifest", "id": cid}
+
+            qml_bytes = fetch_bytes(resolve_u(main_rel))
+            if expected_sha:
+                actual_sha = hashlib.sha256(qml_bytes).hexdigest()
+                if actual_sha.lower() != str(expected_sha).lower():
+                    return {"ok": False, "code": "err_checksum_mismatch", "id": cid}
+
+            val = validate_qml_source(qml_bytes.decode("utf-8", errors="ignore"))
+            if not val["safe"]:
+                return {"ok": False, "code": "err_sandbox_blocked", "id": cid, "issues": val["issues"]}
+
+            entry_name = os.path.basename(str(manifest.get("entry") or "main.qml"))
+            with open(os.path.join(tmp_dir, "manifest.json"), "wb") as f:
+                f.write(manifest_bytes)
+            with open(os.path.join(tmp_dir, entry_name), "wb") as f:
+                f.write(qml_bytes)
+
+            try:
+                prev_bytes = fetch_bytes(resolve_u(preview_rel))
+                prev_name = os.path.basename(str(manifest.get("preview") or "preview.png"))
+                with open(os.path.join(tmp_dir, prev_name), "wb") as f:
+                    f.write(prev_bytes)
+            except Exception:
+                pass
 
         dest_dir = os.path.join(CANVAS_DIR, cid)
         backup_dir = dest_dir + ".old_swap"

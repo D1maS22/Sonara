@@ -4820,9 +4820,13 @@ def cmd_export_package_line(cid: str) -> None:
         packed_files: list[str] = []
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for root_p, dirs, files in os.walk(pkg_dir):
-                dirs[:] = [d for d in sorted(dirs) if not d.startswith(".") and d != "__pycache__"]
+                dirs[:] = [
+                    d for d in sorted(dirs)
+                    if not d.startswith(".") and d != "__pycache__" and ".bak" not in d.lower() and "_bak" not in d.lower()
+                ]
                 for fn in sorted(files):
-                    if fn.startswith(".") or fn.endswith((".bak", ".tmp", ".pyc")):
+                    fl = fn.lower()
+                    if fn.startswith(".") or fn.endswith((".bak", ".tmp", ".pyc")) or ".bak" in fl or "_bak" in fl:
                         continue
                     if fn == "studio.json" and not include_studio:
                         continue

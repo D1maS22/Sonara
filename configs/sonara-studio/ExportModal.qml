@@ -199,13 +199,13 @@ Rectangle {
                 Layout.fillWidth: true; spacing: 6
                 ExpBtn {
                     btnH: 24
-                    text: (expModal.autoCapturePreview ? "✓ " : "○ ") + "Auto-snap preview.png (640×360)"
+                    text: (expModal.autoCapturePreview ? "✓ " : "○ ") + tr("studio_export_autosnap", "Auto-snap preview.png (640×360)")
                     active: expModal.autoCapturePreview
                     onClicked: expModal.autoCapturePreview = !expModal.autoCapturePreview
                 }
                 ExpBtn {
                     btnH: 24
-                    text: (expModal.includeStudioJson ? "✓ " : "○ ") + "Include studio.json"
+                    text: (expModal.includeStudioJson ? "✓ " : "○ ") + tr("studio_export_include_json", "Include studio.json")
                     active: expModal.includeStudioJson
                     onClicked: expModal.includeStudioJson = !expModal.includeStudioJson
                 }
