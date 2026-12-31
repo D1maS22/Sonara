@@ -844,6 +844,8 @@ FloatingWindow {
         stagePanY = 0.0
     }
     property bool hotkeysModalOpen: false
+    property bool leftDockVisible: true
+    property bool rightDockVisible: true
     property string _pendingCompilePayload: ""
 
     property real liveSceneTime: 0.0
@@ -2376,6 +2378,7 @@ FloatingWindow {
         property bool danger: false
         property bool subtle: false
         property int btnH: 28
+        property string tooltip: ""
         signal clicked()
 
         readonly property bool cyberAct: active && !danger && win.isCyber
@@ -2403,6 +2406,9 @@ FloatingWindow {
             ? "#aaff4d6d"
             : ((cyberAct || fluxAct) ? win.accent : win.cardBorderColor)
         Behavior on color { ColorAnimation { duration: 110 } }
+        ToolTip.visible: btnMa.containsMouse && sBtn.tooltip !== ""
+        ToolTip.text: sBtn.tooltip
+        ToolTip.delay: 320
 
         // Тактический неоновый маркер слева (cyber-hud)
         Rectangle {
@@ -2695,11 +2701,23 @@ FloatingWindow {
                     border.width: 1
                     border.color: win.cardBorderColor
 
+                    Shortcut {
+                        sequence: "Ctrl+B"
+                        onActivated: if (win.viewMode !== "stage") win.leftDockVisible = !win.leftDockVisible
+                    }
+                    Shortcut {
+                        sequence: "Ctrl+Shift+B"
+                        onActivated: win.rightDockVisible = !win.rightDockVisible
+                    }
                     RowLayout {
+                        id: topBarRow
+                        readonly property bool hideBrandText: studioFrame.width < 1460
+                        readonly property bool compactActions: studioFrame.width < 1380
+                        readonly property bool ultraCompact: studioFrame.width < 1080
                         anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 10
-                        spacing: 8
+                        anchors.leftMargin: compactActions ? 8 : 12
+                        anchors.rightMargin: compactActions ? 8 : 10
+                        spacing: compactActions ? 5 : 8
 
                         // Идеально отцентрованная векторная иконка Sonara Studio (без смещения глифов Nerd Font)
                         Rectangle {
@@ -2761,6 +2779,7 @@ FloatingWindow {
                             }
                         }
                         Text {
+                            visible: !topBarRow.hideBrandText
                             text: "SONARA STUDIO"
                             color: win.textMain
                             font.family: "JetBrainsMono Nerd Font"
@@ -2775,7 +2794,8 @@ FloatingWindow {
                             onClicked: win.pickerOpen = !win.pickerOpen
                         }
                         StudioBtn {
-                            text: win.tr("studio_btn_new", "+ New")
+                            text: topBarRow.ultraCompact ? "+" : win.tr("studio_btn_new", "+ New")
+                            tooltip: topBarRow.ultraCompact ? win.tr("studio_btn_new", "+ New") : ""
                             subtle: true
                             onClicked: {
                                 newIdField.text = ""
@@ -2787,10 +2807,20 @@ FloatingWindow {
                         }
                         StudioBtn {
                             text: "✎"
+                            tooltip: win.tr("studio_btn_rename", "Rename")
                             subtle: true
                             btnH: 28
                             opacity: win.currentCanvasId !== "" ? 1.0 : 0.45
                             onClicked: if (win.currentCanvasId !== "") win.openRenameModal(win.currentCanvasId, "")
+                        }
+                        StudioBtn {
+                            visible: win.viewMode !== "stage"
+                            text: "◧"
+                            tooltip: (win.viewMode === "code" ? win.tr("studio_mode_code", "Code") : win.tr("studio_mode_underlayer", "Underlayer")) + " (Ctrl+B)"
+                            active: win.leftDockVisible
+                            subtle: true
+                            btnH: 28
+                            onClicked: win.leftDockVisible = !win.leftDockVisible
                         }
 
                         Item { Layout.fillWidth: true }
@@ -2804,12 +2834,13 @@ FloatingWindow {
 
                         Item { Layout.fillWidth: true }
 
-                        StudioBtn { text: "󰑓  " + win.tr("studio_btn_reload", "Reload"); subtle: true; onClicked: win.triggerHotReload(false) }
-                        StudioBtn { text: "󰆓  " + win.tr("studio_btn_save", "Save"); active: win.isDirty; onClicked: win.saveCurrentCanvas() }
-                        StudioBtn { text: "󰄀  " + win.tr("studio_btn_snap", "Snap PNG"); subtle: true; onClicked: win.snapPreviewPng() }
-                        StudioBtn { text: "󰏗  " + win.tr("studio_btn_export", "Export"); subtle: true; onClicked: win.openExportModal() }
-                        StudioBtn { text: "󰄬  " + win.tr("studio_btn_apply", "Apply"); subtle: true; onClicked: win.applyToDesktop() }
-                        StudioBtn { text: "✕"; danger: true; btnH: 28; onClicked: Qt.quit() }
+                        StudioBtn { text: topBarRow.compactActions ? "󰑓" : ("󰑓  " + win.tr("studio_btn_reload", "Reload")); tooltip: topBarRow.compactActions ? win.tr("studio_btn_reload", "Reload") : ""; subtle: true; onClicked: win.triggerHotReload(false) }
+                        StudioBtn { text: topBarRow.ultraCompact ? "󰆓" : ("󰆓  " + win.tr("studio_btn_save", "Save")); tooltip: topBarRow.ultraCompact ? win.tr("studio_btn_save", "Save") : ""; active: win.isDirty; onClicked: win.saveCurrentCanvas() }
+                        StudioBtn { text: topBarRow.compactActions ? "󰄀" : ("󰄀  " + win.tr("studio_btn_snap", "Snap PNG")); tooltip: topBarRow.compactActions ? win.tr("studio_btn_snap", "Snap PNG") : ""; subtle: true; onClicked: win.snapPreviewPng() }
+                        StudioBtn { text: topBarRow.compactActions ? "󰏗" : ("󰏗  " + win.tr("studio_btn_export", "Export")); tooltip: topBarRow.compactActions ? win.tr("studio_btn_export", "Export") : ""; subtle: true; onClicked: win.openExportModal() }
+                        StudioBtn { text: topBarRow.ultraCompact ? "󰄬" : ("󰄬  " + win.tr("studio_btn_apply", "Apply")); tooltip: topBarRow.ultraCompact ? win.tr("studio_btn_apply", "Apply") : ""; subtle: true; onClicked: win.applyToDesktop() }
+                        StudioBtn { text: "◨"; tooltip: win.tr("studio_tab_signals", "Signals") + " / " + win.tr("studio_tab_scene_cfg", "Options") + " (Ctrl+Shift+B)"; active: win.rightDockVisible; subtle: true; btnH: 28; onClicked: win.rightDockVisible = !win.rightDockVisible }
+                        StudioBtn { text: "✕"; tooltip: win.tr("studio_btn_close", "Close") + " (Ctrl+Q)"; danger: true; btnH: 28; onClicked: Qt.quit() }
                     }
                 }
 
@@ -2821,8 +2852,9 @@ FloatingWindow {
 
                     // ЛЕВАЯ ПАНЕЛЬ: КОНСТРУКТОР «ИЗНАНКИ»
                     Rectangle {
-                        visible: win.viewMode === "underlayer"
-                        Layout.preferredWidth: 318
+                        visible: win.viewMode === "underlayer" && win.leftDockVisible
+                        Layout.preferredWidth: studioFrame.width < 1360 ? 276 : 318
+                        Layout.minimumWidth: 240
                         Layout.fillHeight: true
                         radius: win.cardRadius
                         color: win.panelBgColor
@@ -2890,8 +2922,9 @@ FloatingWindow {
 
                     // ЛЕВАЯ ПАНЕЛЬ: РЕДАКТОР СЫРОГО QML (VS Code режим)
                     Rectangle {
-                        visible: win.viewMode === "code"
-                        Layout.preferredWidth: Math.min(580, Math.max(340, studioFrame.width * 0.35))
+                        visible: win.viewMode === "code" && win.leftDockVisible
+                        Layout.preferredWidth: Math.min(580, Math.max(280, studioFrame.width * 0.34))
+                        Layout.minimumWidth: 260
                         Layout.fillHeight: true
                         radius: win.cardRadius
                         color: "#e6090b12"
@@ -2929,6 +2962,7 @@ FloatingWindow {
                     // ЦЕНТР: ИЗОЛИРОВАННЫЙ 16:9 ЖИВОЙ ВЬЮПОРТ (1920x1080)
                     Rectangle {
                         id: viewportHost
+                        Layout.minimumWidth: 260
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: win.cardRadius
@@ -2947,8 +2981,16 @@ FloatingWindow {
                             anchors.margins: 10
                             spacing: 8
 
-                            RowLayout {
+                            Item {
+                                id: vpHeaderWrap
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: 26
+                                clip: true
+                                readonly property bool compact: width < 760
+                                readonly property bool tight: width < 520
+                            RowLayout {
+                                anchors.fill: parent
                                 spacing: 10
                                 StudioBtn {
                                     btnH: 20
@@ -2989,14 +3031,14 @@ FloatingWindow {
                                     }
                                 }
                                 Text {
-                                    visible: win.simCursorActive
+                                    visible: win.simCursorActive && !vpHeaderWrap.tight
                                     text: "󰍽 " + Math.round(win.simCursorX) + ", " + Math.round(win.simCursorY)
                                     color: win.accent
                                     font.family: "JetBrainsMono Nerd Font"
                                     font.pixelSize: 10
                                 }
                                 Text {
-                                    visible: win.simClickSeq > 0
+                                    visible: win.simClickSeq > 0 && !vpHeaderWrap.compact
                                     text: "● Click #" + win.simClickSeq + " (B" + win.simClickButton + ") @ (" + win.toUnitX(win.simClickX).toFixed(1) + ", " + win.toUnitY(win.simClickY).toFixed(1) + ") %H"
                                     color: "#f4b8e4"
                                     font.family: "JetBrainsMono Nerd Font"
@@ -3012,15 +3054,18 @@ FloatingWindow {
                                     spacing: 3
                                     Repeater {
                                         model: [
-                                            { id: "move",  lbl: "󰆾 " + win.tr("studio_tool_move", "Move (V)") },
-                                            { id: "scale", lbl: "󰩨 " + win.tr("studio_tool_scale", "Scale (S)") },
-                                            { id: "test",  lbl: "󰐊 " + win.tr("studio_tool_test", "Test (T)") }
+                                            { id: "move",  shortLbl: "󰆾 V", lbl: "󰆾 " + win.tr("studio_tool_move", "Move (V)") },
+                                            { id: "scale", shortLbl: "󰩨 S", lbl: "󰩨 " + win.tr("studio_tool_scale", "Scale (S)") },
+                                            { id: "test",  shortLbl: "󰐊 T", lbl: "󰐊 " + win.tr("studio_tool_test", "Test (T)") }
                                         ]
                                         delegate: Rectangle {
                                             required property var modelData
                                             readonly property bool act: win.underlayerTool === modelData.id
                                             implicitHeight: 22
-                                            implicitWidth: tLbl.implicitWidth + 14
+                                            implicitWidth: tLbl.implicitWidth + (vpHeaderWrap.compact ? 10 : 14)
+                                            ToolTip.visible: toolBtnMa.containsMouse && vpHeaderWrap.compact
+                                            ToolTip.text: modelData.lbl
+                                            ToolTip.delay: 280
                                             radius: 6
                                             color: act ? (modelData.id === "test" ? "#334ade80" : (modelData.id === "scale" ? "#3338bdf8" : win.accentDim)) : "#16ffffff"
                                             border.width: 1
@@ -3028,14 +3073,16 @@ FloatingWindow {
                                             Text {
                                                 id: tLbl
                                                 anchors.centerIn: parent
-                                                text: parent.modelData.lbl
+                                                text: vpHeaderWrap.compact ? parent.modelData.shortLbl : parent.modelData.lbl
                                                 color: parent.act ? "#ffffff" : win.dim
                                                 font.family: "JetBrainsMono Nerd Font"
                                                 font.pixelSize: 10
                                                 font.bold: parent.act
                                             }
                                             MouseArea {
+                                                id: toolBtnMa
                                                 anchors.fill: parent
+                                                hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: win.setUnderlayerTool(parent.modelData.id)
                                             }
@@ -3048,7 +3095,10 @@ FloatingWindow {
                                     id: gridToolbarBtn
                                     visible: win.viewMode === "underlayer"
                                     implicitHeight: 22
-                                    implicitWidth: gridToolbarLbl.implicitWidth + 14
+                                    implicitWidth: Math.max(24, gridToolbarLbl.implicitWidth + (vpHeaderWrap.compact ? 10 : 14))
+                                    ToolTip.visible: gridToolbarMa.containsMouse && vpHeaderWrap.compact
+                                    ToolTip.text: win.underlayerGridMode === 2 ? win.tr("studio_grid_10", "# Grid 10%") : (win.underlayerGridMode === 1 ? win.tr("studio_grid_axes", "+ Axes") : win.tr("studio_grid_off", "# Grid Off"))
+                                    ToolTip.delay: 280
                                     radius: 6
                                     color: win.underlayerGridMode === 2 ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.24) : (gridToolbarMa.containsMouse ? "#28ffffff" : "#16ffffff")
                                     border.width: 1
@@ -3056,7 +3106,7 @@ FloatingWindow {
                                     Text {
                                         id: gridToolbarLbl
                                         anchors.centerIn: parent
-                                        text: win.underlayerGridMode === 2 ? win.tr("studio_grid_10", "# Grid 10%") : (win.underlayerGridMode === 1 ? win.tr("studio_grid_axes", "+ Axes") : win.tr("studio_grid_off", "# Grid Off"))
+                                        text: vpHeaderWrap.compact ? (win.underlayerGridMode === 1 ? "+" : "#") : (win.underlayerGridMode === 2 ? win.tr("studio_grid_10", "# Grid 10%") : (win.underlayerGridMode === 1 ? win.tr("studio_grid_axes", "+ Axes") : win.tr("studio_grid_off", "# Grid Off")))
                                         color: win.underlayerGridMode > 0 ? win.textMain : win.dim
                                         font.family: "JetBrainsMono Nerd Font"
                                         font.pixelSize: 10
@@ -3072,7 +3122,10 @@ FloatingWindow {
                                 }
                                 Rectangle {
                                     implicitHeight: 22
-                                    implicitWidth: hkBtnLbl.implicitWidth + 14
+                                    implicitWidth: hkBtnLbl.implicitWidth + (vpHeaderWrap.compact ? 10 : 14)
+                                    ToolTip.visible: hkBtnMa.containsMouse && vpHeaderWrap.compact
+                                    ToolTip.text: win.tr("studio_btn_keys", "Keys (?)")
+                                    ToolTip.delay: 280
                                     radius: 6
                                     color: win.hotkeysModalOpen ? win.accentDim : "#18ffffff"
                                     border.width: 1
@@ -3080,24 +3133,28 @@ FloatingWindow {
                                     Text {
                                         id: hkBtnLbl
                                         anchors.centerIn: parent
-                                        text: "󰌌 " + win.tr("studio_btn_keys", "Keys (?)")
+                                        text: vpHeaderWrap.compact ? "󰌌 ?" : ("󰌌 " + win.tr("studio_btn_keys", "Keys (?)"))
                                         color: win.hotkeysModalOpen ? "#ffffff" : win.accent
                                         font.family: "JetBrainsMono Nerd Font"
                                         font.pixelSize: 10
                                         font.bold: true
                                     }
                                     MouseArea {
+                                        id: hkBtnMa
                                         anchors.fill: parent
+                                        hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: win.hotkeysModalOpen = !win.hotkeysModalOpen
                                     }
                                 }
                             }
                             }
+                            }
 
                             Item {
                                 id: stageViewportWrap
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 Layout.fillHeight: true
                                 clip: true
                                 readonly property real effScale: Math.max(0.18, Math.min(4.0, viewportHost.fitScale * win.stageZoom))
@@ -3525,7 +3582,9 @@ FloatingWindow {
 
                     // ПРАВАЯ ПАНЕЛЬ: СИМУЛЯТОР СИГНАЛОВ И НАСТРОЙКИ СЦЕНЫ
                     Rectangle {
-                        Layout.preferredWidth: 312
+                        visible: win.rightDockVisible
+                        Layout.preferredWidth: studioFrame.width < 1360 ? 272 : 312
+                        Layout.minimumWidth: 240
                         Layout.fillHeight: true
                         radius: win.cardRadius
                         color: win.panelBgColor
