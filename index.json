@@ -162,12 +162,12 @@
       ],
       "preview": "previews/hover-clock.png",
       "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
-      "sha256": "8e9d4d9286a4b2575f33b48162c3a448a73005b7349138d01fcfd5fa372c65bd",
-      "sizeKB": 1720,
+      "sha256": "50fe0e9c169288cf30255b110a22d55b69f1cc1f1091046d110e83ff51859137",
+      "sizeKB": 1715.4,
       "files": {
         "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
-        "sha256": "8e9d4d9286a4b2575f33b48162c3a448a73005b7349138d01fcfd5fa372c65bd",
-        "preview": "previews/hover-clock.png"
+        "preview": "previews/hover-clock.png",
+        "sha256": "50fe0e9c169288cf30255b110a22d55b69f1cc1f1091046d110e83ff51859137"
       }
     }
   ]
