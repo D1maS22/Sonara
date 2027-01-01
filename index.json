@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2027-01-01T02:16:01Z",
+  "generatedAt": "2027-01-01T16:17:21Z",
   "items": [
     {
       "id": "ambi-orbs",
@@ -168,36 +168,6 @@
         "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
         "sha256": "8e9d4d9286a4b2575f33b48162c3a448a73005b7349138d01fcfd5fa372c65bd",
         "preview": "previews/hover-clock.png"
-      }
-    },
-    {
-      "id": "warp-path",
-      "version": "1.0.0",
-      "author": "dimas(Kenrai)",
-      "title": {
-        "en": "Warp Path",
-        "ru": "Warp Path",
-        "uk": "Warp Path"
-      },
-      "description": {
-        "en": "Created in Sonara Studio (CANVAS_API v1.1).",
-        "ru": "Created in Sonara Studio (CANVAS_API v1.1).",
-        "uk": "Created in Sonara Studio (CANVAS_API v1.1)."
-      },
-      "tags": [
-        "interactive",
-        "clicks",
-        "studio",
-        "audio"
-      ],
-      "preview": "previews/warp-path.png",
-      "archive": "packages/warp-path-v1.0.0.sonara-canvas.zip",
-      "sha256": "94c6a9cb12af455614aa8687792c694238eea3db9565327ce5e51db682df9c0e",
-      "sizeKB": 27,
-      "files": {
-        "archive": "packages/warp-path-v1.0.0.sonara-canvas.zip",
-        "sha256": "94c6a9cb12af455614aa8687792c694238eea3db9565327ce5e51db682df9c0e",
-        "preview": "previews/warp-path.png"
       }
     }
   ]
