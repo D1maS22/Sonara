@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2027-01-01T16:17:21Z",
+  "generatedAt": "2027-01-01T20:40:25Z",
   "items": [
     {
       "id": "ambi-orbs",
@@ -163,11 +163,11 @@
       "preview": "previews/hover-clock.png",
       "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
       "sha256": "50fe0e9c169288cf30255b110a22d55b69f1cc1f1091046d110e83ff51859137",
-      "sizeKB": 1715.4,
+      "sizeKB": 1715,
       "files": {
         "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
-        "preview": "previews/hover-clock.png",
-        "sha256": "50fe0e9c169288cf30255b110a22d55b69f1cc1f1091046d110e83ff51859137"
+        "sha256": "50fe0e9c169288cf30255b110a22d55b69f1cc1f1091046d110e83ff51859137",
+        "preview": "previews/hover-clock.png"
       }
     }
   ]
