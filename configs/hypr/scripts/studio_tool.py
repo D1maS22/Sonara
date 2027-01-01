@@ -723,7 +723,219 @@ def cmd_open_nvim(cid: str) -> None:
 
 
 
-def _subst_mouse_iso_vars(expr: str) -> str:
+PROX_CURVES = {"smooth", "linear", "lin", "ease_in", "quad", "sharp", "ease_out", "soft", "step", "hard"}
+_DANGEROUS_EXPR_RE = re.compile(r"\b(eval|Function|Process|Qt\.quit|window|document|import|require)\b")
+_MATH_SHORTHAND_RE = re.compile(r"(?<![.\w])(max|min|abs|sin|cos|sqrt|pow|round|floor|ceil)\s*\(")
+_CLAMP_SHORTHAND_RE = re.compile(r"(?<![.\w])clamp\s*\(")
+
+
+def _is_basic_safe_expr(expr: str) -> bool:
+    s = (expr or "").strip()
+    if not s:
+        return False
+    if _DANGEROUS_EXPR_RE.search(s):
+        return False
+    return bool(re.match(r"^[0-9a-zA-Z_.*+\-/(),\s]+$", s))
+
+
+def _rewrite_math_shorthands(expr: str) -> str:
+    s = _MATH_SHORTHAND_RE.sub(r"Math.\1(", expr)
+    s = _CLAMP_SHORTHAND_RE.sub("root._clamp(", s)
+    return s
+
+
+def _compile_prox_call_js(arg_str: str) -> str | None:
+    parts = _split_top_args(arg_str)
+    if not parts or len(parts) > 3:
+        return None
+
+    target_js = '"@cursor"'
+    rad_raw = "25"
+    curve = "smooth"
+
+    def _norm_curve(raw_c: str) -> str | None:
+        c = raw_c.strip().strip('"').strip("'").lower()
+        return c if c in PROX_CURVES else None
+
+    if len(parts) == 1:
+        rad_raw = parts[0]
+    else:
+        a0 = parts[0].strip()
+        a1 = parts[1].strip()
+        a2 = parts[2].strip() if len(parts) >= 3 else ""
+
+        # Вариант 1: координаты точки (x, y) или [x, y]
+        if (a0.startswith("(") and a0.endswith(")")) or (a0.startswith("[") and a0.endswith("]")):
+            coords = _split_top_args(a0[1:-1])
+            if len(coords) != 2:
+                return None
+            cx = _rewrite_math_shorthands(_subst_mouse_only(coords[0]))
+            cy = _rewrite_math_shorthands(_subst_mouse_only(coords[1]))
+            if not _is_basic_safe_expr(cx) or not _is_basic_safe_expr(cy):
+                return None
+            target_js = f"[({cx}), ({cy})]"
+            rad_raw = a1
+            if a2:
+                cv = _norm_curve(a2)
+                if not cv:
+                    return None
+                curve = cv
+        # Вариант 2: prox(25, linear) — цель cursor по умолчанию + кривая
+        elif len(parts) == 2 and _norm_curve(a1) is not None and _is_basic_safe_expr(_rewrite_math_shorthands(_subst_mouse_only(a0))):
+            rad_raw = a0
+            curve = _norm_curve(a1) or "smooth"
+        # Вариант 3: prox(target, radius[, curve])
+        else:
+            t_raw = a0.strip().strip('"').strip("'")
+            if not t_raw or len(t_raw) > 64 or any(c in t_raw for c in ("\n", "\r", "\\", '"', "'")):
+                return None
+            t_low = t_raw.lower()
+            if t_low == "cursor":
+                target_js = '"@cursor"'
+            elif t_low in ("window", "win"):
+                target_js = '"@win"'
+            else:
+                target_js = json.dumps(t_raw, ensure_ascii=False)
+            rad_raw = a1
+            if a2:
+                cv = _norm_curve(a2)
+                if not cv:
+                    return None
+                curve = cv
+
+    rad_js = _rewrite_math_shorthands(_subst_mouse_only(rad_raw))
+    if not _is_basic_safe_expr(rad_js):
+        return None
+    return f'root.calcProx({target_js}, ({rad_js}), "{curve}", ox, oy)'
+
+
+def _expand_prox_calls(expr: str) -> str | None:
+    s = str(expr or "")
+    if "prox" not in s:
+        return s
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    in_q: str | None = None
+    esc = False
+    while i < n:
+        ch = s[i]
+        if in_q:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_q:
+                in_q = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_q = ch
+            out.append(ch)
+            i += 1
+            continue
+        if s.startswith("prox", i) and (i == 0 or not (s[i - 1].isalnum() or s[i - 1] in ("_", "."))):
+            j = i + 4
+            while j < n and s[j] in " \t":
+                j += 1
+            if j < n and s[j] == "(":
+                depth = 1
+                k = j + 1
+                q2: str | None = None
+                e2 = False
+                while k < n and depth > 0:
+                    c2 = s[k]
+                    if q2:
+                        if e2:
+                            e2 = False
+                        elif c2 == "\\":
+                            e2 = True
+                        elif c2 == q2:
+                            q2 = None
+                    else:
+                        if c2 in ('"', "'"):
+                            q2 = c2
+                        elif c2 == "(":
+                            depth += 1
+                        elif c2 == ")":
+                            depth -= 1
+                    k += 1
+                if depth != 0:
+                    return None
+                compiled = _compile_prox_call_js(s[j + 1 : k - 1])
+                if compiled is None:
+                    return None
+                out.append(compiled)
+                i = k
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _mask_calc_prox_calls(expr: str) -> str | None:
+    s = str(expr or "")
+    if "root.calcProx(" not in s:
+        return s
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    marker = "root.calcProx("
+    while i < n:
+        idx = s.find(marker, i)
+        if idx < 0:
+            out.append(s[i:])
+            break
+        out.append(s[i:idx])
+        k = idx + len(marker)
+        depth = 1
+        q: str | None = None
+        esc = False
+        while k < n and depth > 0:
+            c = s[k]
+            if q:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == q:
+                    q = None
+            else:
+                if c in ('"', "'"):
+                    q = c
+                elif c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+            k += 1
+        if depth != 0:
+            return None
+        inner = s[idx + len(marker) : k - 1]
+        parts = _split_top_args(inner)
+        if len(parts) != 5 or parts[3].strip() != "ox" or parts[4].strip() != "oy":
+            return None
+        t_part = parts[0].strip()
+        if t_part.startswith('"') and t_part.endswith('"'):
+            if "\\" in t_part or "\n" in t_part:
+                return None
+        elif t_part.startswith("[") and t_part.endswith("]"):
+            cc = _split_top_args(t_part[1:-1])
+            if len(cc) != 2 or not _is_basic_safe_expr(cc[0]) or not _is_basic_safe_expr(cc[1]):
+                return None
+        else:
+            return None
+        if not _is_basic_safe_expr(parts[1]):
+            return None
+        cv = parts[2].strip()
+        if not (cv.startswith('"') and cv.endswith('"') and cv[1:-1] in PROX_CURVES):
+            return None
+        out.append("0.0")
+        i = k
+    return "".join(out)
+
+
+def _subst_mouse_only(expr: str) -> str:
     s = str(expr or "")
     s = re.sub(r"\bcursor_x\b", "root.cursorUX", s)
     s = re.sub(r"\bcursor_y\b", "root.cursorUY", s)
@@ -732,12 +944,27 @@ def _subst_mouse_iso_vars(expr: str) -> str:
     return s
 
 
+def _subst_mouse_iso_vars(expr: str) -> str:
+    s = _subst_mouse_only(expr)
+    exp = _expand_prox_calls(s)
+    if exp is not None:
+        s = exp
+    return _rewrite_math_shorthands(s)
+
+
 def _safe_expr(expr: str) -> bool:
     if not expr or not expr.strip():
         return False
-    if re.search(r"\b(eval|Function|Process|Qt\.quit|window|document|import|require)\b", expr):
+    s = str(expr).strip()
+    if "prox" in s and "root.calcProx(" not in s:
+        exp = _expand_prox_calls(_subst_mouse_only(s))
+        if exp is None:
+            return False
+        s = _rewrite_math_shorthands(exp)
+    masked = _mask_calc_prox_calls(s)
+    if masked is None:
         return False
-    return bool(re.match(r"^[0-9a-zA-Z_.*+\-/(),\s]+$", expr.strip()))
+    return _is_basic_safe_expr(masked)
 
 
 PRINT_VARS = {
@@ -942,16 +1169,23 @@ def _compile_wait_cond(raw_cond: str) -> str | None:
     s = (raw_cond or "").strip()
     if not s:
         return "((t - _th.animStartT) >= _th.animDur)"
-    if re.search(r"\b(eval|Function|Process|Qt\.quit|window|document|import|require)\b", s):
+    s_exp = _expand_prox_calls(_subst_mouse_only(s))
+    if s_exp is None:
         return None
-    if not re.match(r"^[0-9a-zA-Z_.*+\-/(),\s<>=!&|'\"]+$", s):
+    s_exp = _rewrite_math_shorthands(s_exp)
+    masked = _mask_calc_prox_calls(s_exp)
+    if masked is None:
         return None
-    out = s
+    if _DANGEROUS_EXPR_RE.search(masked):
+        return None
+    if not re.match(r"^[0-9a-zA-Z_.*+\-/(),\s<>=!&|'\"]+$", masked):
+        return None
+    out = s_exp
     out = re.sub(r"\banim_done\b|\banimDone\b", "((t - _th.animStartT) >= _th.animDur)", out)
     out = re.sub(r"\bclicked\b", "(root.clickSeq > _th.waitClickSeq)", out)
     out = re.sub(r"\bcursor_active\b|\bcursorActive\b", "(root.cursorActive && root.inputMode !== 'off')", out)
     out = re.sub(r"\bhas_windows\b|\bhasWindows\b", "(root.winRects && root.winRects.length > 0)", out)
-    return _subst_mouse_iso_vars(out)
+    return out
 
 
 def _strip_dsl_comments(raw: str) -> str:
@@ -1045,7 +1279,7 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
             if paren == 0 and bracket == 0:
                 if ch in (";", "\n"):
                     cur = "".join(buf).strip()
-                    if cur and re.match(r"^(?:loop(?:\s*\([^)]*\))?|if\s*\([^)]*\)|(?:on|on_pass|on_way|spawn)\s*\([^)]*\))$", cur):
+                    if cur and re.match(r"^(?:loop(?:\s*\(.*\))?|if\s*\(.+\)|(?:on|on_pass|on_way|spawn|proximity)\s*\(.+\))$", cur):
                         j = i + 1
                         while j < n and s[j] in " \t\r\n":
                             j += 1
@@ -1088,9 +1322,16 @@ def _parse_dsl_ast(raw: str, warnings: list[str] | None = None, ctx_name: str = 
                             nodes.append(("spawn_block", sp_t, body))
                         elif warnings is not None:
                             warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_spawn_req", "spawn(name) requires a shape, layer name or asset"))
+                    elif re.match(r"^proximity\s*\((.+)\)$", header):
+                        m_px = re.match(r"^proximity\s*\((.+)\)$", header)
+                        px_js = _compile_prox_call_js(m_px.group(1)) if m_px else None
+                        if px_js:
+                            nodes.append(("prox_block", px_js, body))
+                        elif warnings is not None:
+                            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_proximity_args", "proximity expects (target, radius[, curve]), e.g. proximity(cursor, 25) { ... }"))
                     else:
                         if warnings is not None:
-                            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unknown_block", "Unknown block '{hdr} { ... }' (use: loop, if, on, on_pass, on_way, spawn)", hdr=header))
+                            warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_unknown_block", "Unknown block '{hdr} { ... }' (use: loop, if, proximity, on, on_pass, on_way, spawn)", hdr=header))
                         nodes.extend(body)
                     continue
                 if ch == "}":
@@ -1805,6 +2046,16 @@ def _compile_thread_coroutine(
                     f"if ({cond_js}) {{ _th.pc = {body_start}; continue; }} else {{ _th.pc = {after_pc}; continue; }}"
                 )
                 steps[after_pc - 1].append(f"_th.pc = {after_pc}; continue;")
+            elif kind == "prox_block":
+                px_js = str(nd[1])
+                body = nd[2]
+                sub_lines = _compile_trigger_lines(
+                    "", ctx_name, warnings, layer_idx=layer_idx,
+                    spawn_defs=spawn_defs, layer_templates=layer_templates,
+                    _ast_override=body, _force_direct=True,
+                )
+                if sub_lines:
+                    cur_step().append("{ const p = " + px_js + "; " + " ".join(sub_lines) + " }")
 
     compile_nodes(work_nodes)
 
@@ -1980,18 +2231,32 @@ def _compile_trigger_lines(
     time_every: bool = False,
     spawn_defs: list[dict] | None = None,
     layer_templates: dict[str, dict] | None = None,
+    _ast_override: list[tuple] | None = None,
+    _force_direct: bool = False,
 ) -> list[str]:
-    if not raw_code or not str(raw_code).strip():
-        return []
-
-    ast_nodes = _parse_dsl_ast(str(raw_code), warnings, ctx_name)
+    if _ast_override is not None:
+        ast_nodes = list(_ast_override)
+    else:
+        if not raw_code or not str(raw_code).strip():
+            return []
+        ast_nodes = _parse_dsl_ast(str(raw_code), warnings, ctx_name)
     if not ast_nodes:
         return []
 
-    if ctx_name in ("onTick", "onTime") and _ast_uses_thread(ast_nodes):
-        return _compile_thread_coroutine(ast_nodes, ctx_name, warnings, layer_idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
+    if not _force_direct and ctx_name in ("onTick", "onTime") and _ast_uses_thread(ast_nodes):
+        prox_top = [nd for nd in ast_nodes if nd[0] == "prox_block"]
+        core_top = [nd for nd in ast_nodes if nd[0] != "prox_block"]
+        out_th = _compile_thread_coroutine(core_top, ctx_name, warnings, layer_idx, spawn_defs=spawn_defs, layer_templates=layer_templates) if core_top else []
+        if prox_top:
+            out_th.extend(_compile_trigger_lines(
+                "", ctx_name, warnings, layer_idx=layer_idx,
+                time_sec=time_sec, time_every=time_every,
+                spawn_defs=spawn_defs, layer_templates=layer_templates,
+                _ast_override=prox_top, _force_direct=True,
+            ))
+        return out_th
 
-    work_items = [nd for nd in ast_nodes if nd[0] in ("stmt", "spawn_block")]
+    work_items = [nd for nd in ast_nodes if nd[0] in ("stmt", "spawn_block", "prox_block", "if_block")]
     if not work_items:
         return []
 
@@ -2018,6 +2283,38 @@ def _compile_trigger_lines(
                     emit_line(f'root.spawnObjFromLayer("{_sid}", {layer_idx}, root.clickX, root.clickY);')
                 else:
                     emit_line(f'root.spawnObj("{_sid}", ox, oy, mixCol, Math.round(zLayer));')
+            continue
+        if _nd[0] == "prox_block":
+            px_js = str(_nd[1])
+            sub_lines = _compile_trigger_lines(
+                "", ctx_name, warnings, layer_idx=layer_idx,
+                spawn_defs=spawn_defs, layer_templates=layer_templates,
+                _ast_override=_nd[2], _force_direct=True,
+            )
+            if sub_lines:
+                emit_line("{")
+                emit_line(f"    const p = {px_js};")
+                for _sl in sub_lines:
+                    emit_line("    " + _sl)
+                emit_line("}")
+            continue
+        if _nd[0] == "if_block":
+            cond_raw = str(_nd[1])
+            cond_js = _compile_wait_cond(cond_raw)
+            if cond_js is None:
+                if warnings is not None:
+                    warnings.append(f"{ctx_name}: " + _i18n_tr("studio_dsl_if_cond", "Unsafe condition in if ({cond})", cond=cond_raw))
+                continue
+            sub_lines = _compile_trigger_lines(
+                "", ctx_name, warnings, layer_idx=layer_idx,
+                spawn_defs=spawn_defs, layer_templates=layer_templates,
+                _ast_override=_nd[2], _force_direct=True,
+            )
+            if sub_lines:
+                emit_line(f"if ({cond_js}) {{")
+                for _sl in sub_lines:
+                    emit_line("    " + _sl)
+                emit_line("}")
             continue
         s = _nd[1]
         s_clean = s.strip()
@@ -3194,10 +3491,11 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             deferred_hb_from_tick = [nd for nd in _tick_ast if nd[0] == "hb_block"]
             _non_hb_tick = [nd for nd in _tick_ast if nd[0] != "hb_block"]
             if _non_hb_tick:
-                if _ast_uses_thread(_non_hb_tick):
-                    _t_lines = _compile_thread_coroutine(_non_hb_tick, "onTick", dsl_warnings, idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
-                else:
-                    _t_lines = _compile_trigger_lines(str(trigs["onTick"]), "onTick", dsl_warnings, layer_idx=idx, spawn_defs=spawn_defs, layer_templates=layer_templates) if not deferred_hb_from_tick else _compile_thread_coroutine(_non_hb_tick, "onTick", dsl_warnings, idx, spawn_defs=spawn_defs, layer_templates=layer_templates)
+                _t_lines = _compile_trigger_lines(
+                    "", "onTick", dsl_warnings, layer_idx=idx,
+                    spawn_defs=spawn_defs, layer_templates=layer_templates,
+                    _ast_override=_non_hb_tick,
+                )
                 for tl in _t_lines:
                     lines.append("                " + tl)
 
@@ -3242,6 +3540,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
         lines.append("                if (mixCol && mixAmt > 0.001) { col = Qt.rgba(col.r + (mixCol.r - col.r) * mixAmt, col.g + (mixCol.g - col.g) * mixAmt, col.b + (mixCol.b - col.b) * mixAmt, 1.0); }")
         lines.append("                const r = Math.max(8, rad * sc * 0.5);")
         lines.append(f"                root.updateHitBox({idx}, ox, oy, Math.max(14, r * sx), Math.max(14, r * sy), rot, {'true' if is_round_hb else 'false'}, Math.round(zLayer));")
+        lines.append(f"                root.updateLayerPos({json.dumps(str(obj.get('name') or ''), ensure_ascii=False)}, {idx}, ox, oy);")
 
         lines.append("                if (lifeTime >= 0 && t >= lifeTime) {")
         lines.append(f"                    delete root._hitBoxes[{idx}];")
@@ -3259,6 +3558,7 @@ def compile_studio_to_qml(studio: dict[str, Any], title: str = "Studio Scene", d
             lines.append("                const _hrx = Math.max(14, rad * 0.5 * sc * sx);")
             lines.append("                const _hry = Math.max(14, rad * 0.5 * sc * sy);")
             lines.append(f"                root.updateHitBox({idx}, ox, oy, _hrx, _hry, rot, {'true' if is_round_hb else 'false'}, Math.round(zLayer));")
+            lines.append(f"                root.updateLayerPos({json.dumps(str(obj.get('name') or ''), ensure_ascii=False)}, {idx}, ox, oy);")
             lines.append(f"                root.updateHitboxZone({json.dumps(hb_tag, ensure_ascii=False)}, {idx}, ox, oy, _hrx, _hry, rot, {'true' if is_round_hb else 'false'}, {json.dumps(hb_sense, ensure_ascii=False)});")
             if deferred_hb_from_tick:
                 for _hbl in _compile_hitbox_block_list(deferred_hb_from_tick, "onTick", dsl_warnings, idx, is_round_hb, hb_tag, hb_sense, spawn_defs=spawn_defs, layer_templates=layer_templates):
@@ -3917,6 +4217,8 @@ Item {{
     // Живые хитбоксы слоёв для точечного onClick (круглый/эллиптический для orb/ring/arc/radial + прямоугольный с поворотом)
     property var _layerOv: ({{}})
     property var _hbZones: ({{}})
+    property var _layerPos: ({{}})
+    property int _curLayerIdx: -1
     property var _spawns: []
     property int _spawnSeq: 0
     property var _spawnRunners: ({spawn_runners_js})
@@ -4173,6 +4475,65 @@ Item {{
                 _hbActive[k] = false
             }}
         }}
+    }}
+
+    function _clamp(v, lo, hi) {{ return Math.max(lo, Math.min(hi, v)) }}
+
+    function updateLayerPos(name, idx, x, y) {{
+        const k = String(name || "").trim()
+        if (!k) return
+        const rec = {{ idx: idx, x: x, y: y }}
+        _layerPos[k] = rec
+        _layerPos[k.toLowerCase()] = rec
+    }}
+
+    function calcProx(target, radU, curve, ox, oy) {{
+        const radPx = Math.max(1.0, Number(radU || 25) * root._u)
+        let dist = 1e9
+        if (Array.isArray(target) && target.length >= 2) {{
+            const tx = root._cx + Number(target[0] || 0) * root._u
+            const ty = root._cy + Number(target[1] || 0) * root._u * root._ySign
+            dist = Math.hypot(tx - ox, ty - oy)
+        }} else {{
+            const tStr = String(target || "@cursor").trim()
+            const tLow = tStr.toLowerCase()
+            if (tLow === "@cursor" || tLow === "cursor" || tLow === "") {{
+                if (!root.cursorActive || root.inputMode === "off") return 0.0
+                dist = Math.hypot(root.cursorX - ox, root.cursorY - oy)
+            }} else if (tLow === "@win" || tLow === "window" || tLow === "win") {{
+                const ws = root.winRects || []
+                if (ws.length === 0) return 0.0
+                for (let i = 0; i < ws.length; i++) {{
+                    const w = ws[i]
+                    if (!w) continue
+                    const wx = Number(w.x || 0), wy = Number(w.y || 0)
+                    const ww = Number(w.w || 0), wh = Number(w.h || 0)
+                    const cx = Math.max(wx, Math.min(ox, wx + ww))
+                    const cy = Math.max(wy, Math.min(oy, wy + wh))
+                    const d = Math.hypot(ox - cx, oy - cy)
+                    if (d < dist) dist = d
+                }}
+            }} else {{
+                const z = _hbZones[tStr]
+                if (z && z.idx !== root._curLayerIdx) {{
+                    dist = Math.hypot(z.x - ox, z.y - oy)
+                }} else {{
+                    const lp = _layerPos[tStr] || _layerPos[tLow]
+                    if (lp && lp.idx !== root._curLayerIdx) {{
+                        dist = Math.hypot(lp.x - ox, lp.y - oy)
+                    }} else {{
+                        return 0.0
+                    }}
+                }}
+            }}
+        }}
+        const u = Math.max(0.0, Math.min(1.0, 1.0 - dist / radPx))
+        const cv = String(curve || "smooth").toLowerCase()
+        if (cv === "linear" || cv === "lin") return u
+        if (cv === "ease_in" || cv === "quad" || cv === "sharp") return u * u
+        if (cv === "ease_out" || cv === "soft") return 1.0 - (1.0 - u) * (1.0 - u)
+        if (cv === "step" || cv === "hard") return u > 0 ? 1.0 : 0.0
+        return u * u * (3.0 - 2.0 * u)
     }}
 
     function evalHitboxTrigger(hbKey, zname, senseOv, selfIdx, ox, oy, rx, ry, rot, isRound) {{
@@ -4453,7 +4814,8 @@ CANVAS_API_SYSTEM_PROMPT = (
     "   - `property real clickX: 0`, `property real clickY: 0`, `property int clickButton: 0`, `property int clickSeq: 0`, `property string inputMode: \"clicks\"`\n"
     "   - `property var winRects: []` (array of {x,y,w,h,title,focused})\n"
     "   - `property real worldX: 0`, `property real worldY: 0` (-1..1 for 3x3 workspace parallax)\n"
-    "   - `property bool paused: false`, `property var cfg: ({})`\n"
+    "   - `property string activeWin: \"\"`, `property string profileName: \"chroma-stack\"`, `property bool paused: false`, `property var cfg: ({})`\n"
+    "   - Optional SFX output: `property string soundFile: \"\"`, `property real soundVol: 0.75`, `property int soundSeq: 0`\n"
     "4. Pause all Timers when `root.paused` is true (`running: !root.paused`).\n"
     "5. Use Qt6 Canvas (`getContext(\"2d\")`) and/or pure QtQuick Items. Guard `if (!ctx || width <= 0 || height <= 0) return`.\n"
     "6. Never use external file paths or network URLs. Keep 60 FPS smooth and visually polished.\n"
@@ -5233,28 +5595,30 @@ STUDIO_IPC_CMD_FILE = HOME / ".cache" / "sonara-studio-cmd.json"
 
 STUDIO_GUIDE_SECTIONS: dict[str, dict[str, Any]] = {
     "ui": {
-        "title": "Workspace & Viewport Layout",
+        "title": "Workspace & Viewport Layout (v1.1)",
         "summary": (
-            "Top bar: canvas selector, + New, mode switcher (Stage | Split Code | Underlayer, hotkey Shift+Tab), "
+            "Top bar: canvas selector (scrollable picker + rename button), + New, mode switcher (Stage | Split Code | Underlayer, hotkey Shift+Tab), "
             "Reload (Ctrl+R), Save (Ctrl+S), Snap PNG, Export (.sonara-canvas.zip), Apply to desktop.\n"
             "Viewport header (in Underlayer): Scene timer 0.0s reset, active profile/clicks info, tool buttons "
-            "Move (V) | Scale (S) | Test (T) and Keys (?) (F1/?).\n"
-            "Left dock (Underlayer): tabs Layers | SFX | API | Presets, 13 layer buttons (+ Orb, + Ring, + Rect, + Tri, "
-            "+ Hex, + Star, + Diam, + Line, + Arc, + CAVA, + Part., + Text, + Obj), layer inspector, Full-RGB hexagon picker "
-            "(white center -> full RGB -> black edge + Sat), and Sleeping Triggers editor with Tab autocomplete.\n"
+            "Move (V) | Scale (S) | Test (T), Grid 10% toggle, and Keys (?) (F1/?).\n"
+            "Left dock (Underlayer): tabs Layers | SFX | API (13 localized categories incl. Hitbox) | Presets, 14 layer buttons (+ Orb, + Ring, + Rect, + Tri, "
+            "+ Hex, + Star, + Diam, + Line, + Arc, + CAVA, + Part., + Text, + Obj, + Hitbox), layer inspector (with Z-layer & direct numeric inputs on sliders), "
+            "Full-RGB hexagon picker (white center -> full RGB -> black edge + Sat), and Sleeping Triggers editor with Tab autocomplete.\n"
             "Right dock: Signals (Audio CAVA Off/Sine/Beat/EDM/Live, Cursor/Clicks, 3x3 Workspace Grid, Fake Windows winRects, "
             "Profile & Perches, Matugen Palette, AI Daemon State), Scene Cfg, and AI (Guide | Preset | Raw QML)."
         ),
     },
     "tools": {
-        "title": "Canvas Tools & Hitboxes",
+        "title": "Canvas Tools, %H Grid & Hitboxes",
         "summary": (
             "Three Underlayer scene modes (switch by top buttons or keys):\n"
             "- Move (V): drag objects, drag/insert/delete path nodes, RMB drag anywhere to draw a lasso path (follow_path).\n"
             "- Scale (S): 8 handles — cyan Left/Right (scale_x), green Top/Bottom (scale_y), 4 corners (proportional; Shift = free X+Y), "
             "drag body for center scale. Pivot P or Alt toggles Center <-> Edge; 0 resets 1:1.\n"
-            "- Test (T): tests onClick and onCursor directly inside Underlayer while keeping Signal Tracing wires live.\n"
-            "Round objects (orb, ring, arc, radial CAVA, ring particles) have exact round/elliptical hitboxes; onClick triggers ONLY when clicking inside that layer's hitbox."
+            "- Test (T): tests onClick, onCursor, onHitbox and proximity() directly inside Underlayer while keeping Signal Tracing wires live.\n"
+            "Coordinates: DSL uses centered isotropic %H units (0,0 = screen center, Y in -50..+50, respects math Y↑ / screen Y↓ toggle).\n"
+            "Hitboxes: round objects (orb, ring, arc, radial CAVA, ring particles) have elliptical hitboxes; onClick fires ONLY inside that layer's hitbox. "
+            "Dedicated + Hitbox layers define invisible trigger zones (hbTag + hbSense: object | cursor | click | window) for on()/on_pass()/on_way()."
         ),
     },
     "hotkeys": {
@@ -5268,12 +5632,14 @@ STUDIO_GUIDE_SECTIONS: dict[str, dict[str, Any]] = {
         ),
     },
     "layers": {
-        "title": "13 Layer Types (1920x1080 Canvas)",
+        "title": "14 Layer Types (1920x1080 Canvas + Z-Layers)",
         "summary": (
             "Shapes: orb (radial glow), ring (double neon ring), rect (rounded rect with cornerRadius 0..0.9), "
             "tri, hex, star, diamond, line, arc — support shapeStyle (fill | outline | glow), strokeWidth (1.5..28), baseRot (0..360).\n"
             "Special engines: cava_ring (CAVA EQ: bars|mirror|led|peaks|wave|radial), particles (Particle Engine: box|point|ring|screen x dot|glow|streak|star|ring), "
-            "text (GPU Text with live print()/println()), asset (+ Obj GPU Image / AnimatedImage GIF from assets/)."
+            "text (GPU Text with live print()/println()), asset (+ Obj GPU Image / AnimatedImage GIF from assets/), "
+            "hitbox (invisible trigger zone with hbTag & hbSense: object|cursor|click|window).\n"
+            "Every layer supports integer zLayer (negative below 0, positive above 0; interleaves cleanly with + Obj sprites) and lifeTime (-1 = infinite)."
         ),
     },
     "cava": {
@@ -5305,22 +5671,28 @@ STUDIO_GUIDE_SECTIONS: dict[str, dict[str, Any]] = {
         ),
     },
     "dsl": {
-        "title": "Unified snake_case Trigger DSL & Virtual Layer Threads",
+        "title": "Unified snake_case Trigger DSL, Proximity Sensors & Virtual Threads",
         "summary": (
-            "Trigger slots: onTick, onTime (timeValue + timeUnit ms|s|m + timeMode after|every), onBeat, onCursor, onClick (object hitbox only), onWorld, onWindow.\n"
-            "Virtual Thread commands (C++ std::this_thread style — without loop() runs ONCE and holds final state; add loop(); or loop(N); to repeat):\n"
-            "  - sleep_for(2, s); / sleep_for(500, ms); / sleep_for(1, m);\n"
-            "  - sleep_until(10, s); / sleep_until(\"12:00:00\");\n"
-            "  - wait_until(anim_done); / wait_until(clicked); / wait_until(bass > 0.65); / wait_until(cursor_active); / wait_until(has_windows);\n"
-            "  - loop(5) { ... } (repeats ONLY that block 5 times, then continues!) / loop() { ... } (infinite block) / if (cond) { ... } / stop_anim();\n"
-            "Core functions: print(val, font), println(val, font) (live vars: time, clock, date, day, timer, bass, win, profile, ws), "
-            "play_sound(Name, vol), follow_path([[x,y],...], speed_px, \"loop\"|\"pingpong\"|\"once\"), "
+            "Trigger slots: onTick, onTime (timeValue + timeUnit ms|s|m + timeMode after|every), onBeat, onCursor, onClick (object hitbox only), onWorld, onWindow, onHitbox.\n"
+            "Virtual Thread & control blocks (without loop() runs ONCE and holds final state; add loop() { ... } or loop(N) { ... } to repeat):\n"
+            "  - sleep_for(2, s); / wait(500, ms); / sleep_until(10, s); / sleep_until(\"12:00:00\");\n"
+            "  - wait_until(anim_done | clicked | bass > 0.65 | cursor_active | has_windows | prox(cursor, 25) > 0.5);\n"
+            "  - loop(5) { ... } / loop() { ... } / stop_loop; / if (cond) { ... } / stop_anim(); / despawn();\n"
+            "  - spawn(shape|layer|asset) { start_pos[x=0, y=0, size=120, col=#38bdf8, layer=1, life_time=2.5]; ... }\n"
+            "Hitbox triggers (onHitbox or onTick): on(zone[, sense]) { ... }, on_pass(zone[, sense]) { ... }, on_way(zone[, sense]) { ... } (sense: object|cursor|click|window).\n"
+            "Universal Distance Sensor (radius in %H; target: cursor | window | LayerName/HitboxTag | (x, y); curve: smooth | linear | ease_in | ease_out | step):\n"
+            "  - Block: proximity(target, radius[, curve]) { alpha = 0.1 + p * 0.9; scale = 1.0 + p * 0.3; }  (exposes `p` in 0.0..1.0 every frame)\n"
+            "  - Inline: prox(target, radius[, curve])  (returns 0.0..1.0 for formulas & if(): e.g. alpha = max(prox(cursor, 25), prox(Orb_1, 20));)\n"
+            "Math shorthands in expressions: max, min, abs, clamp(v, lo, hi), sin, cos, sqrt, pow, round, floor, ceil.\n"
+            "Core functions (%H coords): print(val, font), println(val, font) (live vars: time, clock, date, day, timer, bass, win, profile, ws), "
+            "play_sound(Name, vol), follow_path([[x,y],...], speed_u, \"loop\"|\"pingpong\"|\"once\"), "
             "move(dx, dy), move_to(x, y), orbit(r, spd), float_y(amp, spd), float_x(amp, spd), wobble(amp, spd), shake(amp), "
-            "set_scale(sx, sy), set_size(px), breathe(amp, spd), spin(spd), pulse(amp), flicker(amp), "
+            "set_scale(sx, sy), set_size(px), set_layer(id), breathe(amp, spd), spin(spd), pulse(amp), flicker(amp), "
             "set_color(#hex), color_mix(#hex, amt), hue_shift(spd), attract(str), repel(r, str), parallax(str), "
-            "orbit_window(pad, spd), avoid_window(pad), ripple(pwr) (onClick), burst(cnt) (onClick), "
+            "orbit_window(pad, spd), avoid_window(pad), ripple(pwr) (onClick/onHitbox), burst(cnt) (onClick/onHitbox), "
             "cava_gain(m), cava_spin(s), cava_mode(m), part_speed(m), part_wind(f), part_gravity(f), set_asset(\"f.png\"), flip(x, y).\n"
-            "Variables (= += -= *=): scale, scale_x, scale_y, alpha, rot, ox, oy, radius, hue."
+            "Variables (= += -= *=): scale, scale_x, scale_y, alpha, rot, ox, oy, radius, layer, hue, life_time. "
+            "Read-only: p (inside proximity), cursor_x, cursor_y, click_x, click_y, t, bass."
         ),
     },
 }
@@ -5332,8 +5704,10 @@ STUDIO_PRESET_SCHEMA: dict[str, Any] = {
             {
                 "id": "unique_string",
                 "name": "Layer display name",
-                "type": "orb | ring | rect | tri | hex | star | diamond | line | arc | cava_ring | particles | text | asset",
+                "type": "orb | ring | rect | tri | hex | star | diamond | line | arc | cava_ring | particles | text | asset | hitbox",
                 "visible": True,
+                "zLayer": "integer Z-order (default 0; negative behind, positive above)",
+                "lifeTime": "-1 (infinite) or seconds",
                 "x": "0..1920 (center X)",
                 "y": "0..1080 (center Y)",
                 "size": "40..900 (base px)",
@@ -5348,6 +5722,9 @@ STUDIO_PRESET_SCHEMA: dict[str, Any] = {
                 "cornerRadius": "0.0..0.9 (rect)",
                 "text": "initial string (text)",
                 "font": "JetBrainsMono Nerd Font | monospace | sans-serif | serif",
+                "hbTag": "hitbox zone tag name (hitbox)",
+                "hbSense": "object | cursor | click | window (hitbox)",
+                "hbRound": "bool: true=ellipse, false=rect (hitbox)",
                 "cavaMode": "bars | mirror | led | peaks | wave | radial (cava_ring)",
                 "cavaCount": "8..64", "cavaGain": "0.3..3.0", "cavaSmooth": "0..0.92", "cavaGap": "0.05..0.75",
                 "cavaBand": "full | bass | mid | high", "cavaSym": "center | lr | rl",
@@ -5363,13 +5740,14 @@ STUDIO_PRESET_SCHEMA: dict[str, Any] = {
                 "assetFlipX": False, "assetFlipY": False, "assetPixelArt": False, "assetGlow": False,
                 "timeValue": 3, "timeUnit": "ms | s | m", "timeMode": "after | every",
                 "triggers": {
-                    "onTick": "snake_case DSL or thread script",
+                    "onTick": "snake_case DSL or thread/proximity script",
                     "onTime": "snake_case DSL",
                     "onBeat": "snake_case DSL",
                     "onCursor": "snake_case DSL",
                     "onClick": "snake_case DSL (fires on object hitbox click)",
                     "onWorld": "snake_case DSL",
                     "onWindow": "snake_case DSL",
+                    "onHitbox": "on(zone) { ... } / on_pass(zone) { ... } / on_way(zone) { ... }",
                 },
             }
         ]
@@ -5378,9 +5756,8 @@ STUDIO_PRESET_SCHEMA: dict[str, Any] = {
 
 VALID_LAYER_TYPES = {
     "orb", "ring", "rect", "tri", "hex", "star", "diamond",
-    "line", "arc", "cava_ring", "particles", "text", "asset",
+    "line", "arc", "cava_ring", "particles", "text", "asset", "hitbox",
 }
-
 
 def _normalize_studio_object(raw: dict[str, Any], idx: int = 0) -> dict[str, Any]:
     o = dict(raw) if isinstance(raw, dict) else {}
@@ -5391,6 +5768,8 @@ def _normalize_studio_object(raw: dict[str, Any], idx: int = 0) -> dict[str, Any
         tp = "particles"
     elif tp in ("image", "sprite", "obj", "gif"):
         tp = "asset"
+    elif tp in ("zone", "trigger", "area", "collider"):
+        tp = "hitbox"
     elif tp not in VALID_LAYER_TYPES:
         tp = "orb"
 
@@ -5409,7 +5788,7 @@ def _normalize_studio_object(raw: dict[str, Any], idx: int = 0) -> dict[str, Any
     tr_in = o.get("triggers") if isinstance(o.get("triggers"), dict) else {}
     tr_clean: dict[str, str] = {}
     aliases = globals().get("DSL_FN_ALIASES") or {}
-    for tk in ("onTick", "onTime", "onBeat", "onCursor", "onClick", "onWorld", "onWindow"):
+    for tk in ("onTick", "onTime", "onBeat", "onCursor", "onClick", "onWorld", "onWindow", "onHitbox"):
         tv = str(tr_in.get(tk) or "").strip()
         if tv:
             for old_k, new_k in aliases.items():
@@ -5423,7 +5802,7 @@ def _normalize_studio_object(raw: dict[str, Any], idx: int = 0) -> dict[str, Any
     if cmode not in ("accent", "custom"):
         cmode = "accent"
 
-    return {
+    _res = {
         "id": str(o.get("id") or f"{tp}_{idx}_{int(_studio_time.time() * 1000) % 100000}"),
         "name": str(o.get("name") or f"{tp.title()} {idx + 1}")[:48],
         "type": tp,
@@ -5483,6 +5862,23 @@ def _normalize_studio_object(raw: dict[str, Any], idx: int = 0) -> dict[str, Any
         "pathMode": str(o.get("pathMode") or "loop") if str(o.get("pathMode") or "loop") in ("loop", "pingpong", "once") else "loop",
         "triggers": tr_clean,
     }
+    if "zLayer" in o:
+        try:
+            _res["zLayer"] = int(round(float(o["zLayer"])))
+        except Exception:
+            _res["zLayer"] = 0
+    if "lifeTime" in o:
+        try:
+            _res["lifeTime"] = float(o["lifeTime"])
+        except Exception:
+            _res["lifeTime"] = -1.0
+    if tp == "hitbox":
+        _res["hbTag"] = str(o.get("hbTag") or o.get("name") or f"zone_{idx + 1}").strip()
+        _hs = str(o.get("hbSense") or "object").strip().lower()
+        _res["hbSense"] = _hs if _hs in ("object", "cursor", "click", "window") else "object"
+        if "hbRound" in o:
+            _res["hbRound"] = bool(o.get("hbRound"))
+    return _res
 
 
 def _ensure_referenced_builtin_sfx(cid: str, objects: list[dict[str, Any]]) -> list[str]:
@@ -5723,8 +6119,11 @@ def _offline_guide_reply(prompt: str, live_state: dict[str, Any]) -> tuple[str, 
     if any(k in q for k in ("scale", "скейл", "размер", "растяг", "центр", "pivot")):
         parts.append(STUDIO_GUIDE_SECTIONS["tools"]["summary"])
         actions.append({"label": "󰩨 Scale Mode (S)", "cmd": {"viewMode": "underlayer", "toolMode": "scale"}})
-    if any(k in q for k in ("click", "клик", "тест", "test", "хитбокс", "hitbox")):
-        parts.append("• onClick срабатывает ТОЛЬКО при клике внутрь хитбокса конкретного слоя (круглый для Orb/Ring/Arc/Radial CAVA).\n• Чтобы тестить клики прямо в Underlayer, переключи режим на Test (T).")
+    if any(k in q for k in ("prox", "приближ", "наближ", "расстоян", "відстан", "distance")):
+        parts.append("• Блок proximity(target, radius[, curve]) { ... } отдаёт `p` (0.0 далеко -> 1.0 вплотную) каждый кадр.\n• Инлайн prox(target, radius[, curve]) работает в формулах и if(): alpha = max(prox(cursor, 25), prox(Orb_1, 20));\n• Цели: cursor, window, ИмяСлоя/Хитбокс или (x, y) в %H.")
+        actions.append({"label": "󰊕 Open API Tab", "cmd": {"viewMode": "underlayer", "dockTab": "api"}})
+    if any(k in q for k in ("click", "клик", "тест", "test", "хитбокс", "хітбокс", "hitbox")):
+        parts.append("• onClick срабатывает ТОЛЬКО при клике внутрь хитбокса конкретного слоя (круглый для Orb/Ring/Arc/Radial CAVA).\n• Зоны + Hitbox работают через on(zone) / on_pass(zone) / on_way(zone) в режимах object | cursor | click | window.\n• Чтобы тестить всё вживую в Underlayer, переключи режим на Test (T).")
         actions.append({"label": "󰐊 Test Mode (T)", "cmd": {"viewMode": "underlayer", "toolMode": "test"}})
     if any(k in q for k in ("звук", "sfx", "sound", "audio", "play_sound")):
         parts.append(STUDIO_GUIDE_SECTIONS["sfx"]["summary"])
@@ -5866,13 +6265,13 @@ def cmd_api(argv: list[str]) -> None:
     if sub == "guide":
         topic = argv[1].lower() if len(argv) >= 2 else "all"
         if topic == "all" or topic not in STUDIO_GUIDE_SECTIONS:
-            emit({"ok": True, "version": "1.0", "topics": list(STUDIO_GUIDE_SECTIONS.keys()), "guide": STUDIO_GUIDE_SECTIONS})
+            emit({"ok": True, "version": "1.1", "topics": list(STUDIO_GUIDE_SECTIONS.keys()), "guide": STUDIO_GUIDE_SECTIONS})
         else:
-            emit({"ok": True, "version": "1.0", "topic": topic, "section": STUDIO_GUIDE_SECTIONS[topic]})
+            emit({"ok": True, "version": "1.1", "topic": topic, "section": STUDIO_GUIDE_SECTIONS[topic]})
         return
 
     if sub == "schema":
-        emit({"ok": True, "version": "1.0", "schema": STUDIO_PRESET_SCHEMA})
+        emit({"ok": True, "version": "1.1", "schema": STUDIO_PRESET_SCHEMA})
         return
 
     if sub == "state":
@@ -6429,7 +6828,7 @@ def cmd_ai_assist_line(cid: str, rev: str) -> None:
     if mode == "guide":
         guide_compact = "\n".join(f"[{k}] {v['summary']}" for k, v in STUDIO_GUIDE_SECTIONS.items())
         sys_p = (
-            "You are the built-in AI Assistant inside Sonara Studio v1.0 (a 2D interactive Wayland wallpaper editor for Hyprland/Quickshell).\n"
+            "You are the built-in AI Assistant inside Sonara Studio v1.1 (a 2D interactive Wayland wallpaper editor for Hyprland/Quickshell).\n"
             "Answer in the SAME language as the user (Russian/Ukrainian/English), clearly and concisely.\n"
             "Use ONLY real UI controls, hotkeys, layer types, and snake_case DSL from the reference below. Never invent buttons or functions.\n"
             "Return STRICT JSON:\n"
@@ -6463,11 +6862,13 @@ def cmd_ai_assist_line(cid: str, rev: str) -> None:
             "STRICT RULES:\n"
             "1. Return ONLY valid JSON: {\"summary\": \"short description in user's language\", \"objects\": [ ... ]}\n"
             "2. Use 2..6 harmonious layers with well-placed 1920x1080 coordinates, good contrast, and clean snake_case DSL triggers.\n"
-            "3. ONLY use valid layer types & properties from schema and valid snake_case DSL functions (sleep_for, sleep_until, wait_until, loop, stop_anim, "
-            "print, println, play_sound, follow_path, move, move_to, orbit, float_y, float_x, wobble, shake, set_scale, set_size, breathe, spin, pulse, flicker, "
-            "set_color, color_mix, hue_shift, attract, repel, parallax, orbit_window, avoid_window, ripple, burst, cava_gain, cava_spin, cava_mode, part_speed, part_wind, part_gravity).\n"
+            "3. ONLY use valid layer types (incl. hitbox) & properties (incl. zLayer, lifeTime, onHitbox) from schema and valid snake_case DSL: "
+            "blocks proximity(target, radius[, curve]) { ... } (uses `p` 0..1), on/on_pass/on_way(zone[, sense]) { ... }, spawn(target) { ... }, loop(N) { ... }, if (cond) { ... }; "
+            "inline prox(target, radius[, curve]) + math max/min/abs/clamp; functions sleep_for, wait, sleep_until, wait_until, stop_loop, stop_anim, despawn, start_pos[...], "
+            "print, println, play_sound, follow_path, move, move_to, orbit, float_y, float_x, wobble, shake, set_scale, set_size, set_layer, breathe, spin, pulse, flicker, "
+            "set_color, color_mix, hue_shift, attract, repel, parallax, orbit_window, avoid_window, ripple, burst, cava_gain, cava_spin, cava_mode, part_speed, part_wind, part_gravity, set_asset, flip.\n"
             "4. For built-in SFX use ONLY: Click, Pop, Chime, Laser, Kick, Sparkle (e.g. play_sound(Sparkle, 0.75);).\n"
-            "5. Remember: in virtual threads, omit loop() for one-shot scripts or add loop(); for repeating loops.\n\n"
+            "5. Coordinates inside DSL (ox, oy, move_to, follow_path, proximity radius & (x,y)) use centered isotropic %H units; layer JSON x/y use 1920x1080.\n\n"
             f"SCHEMA:\n{json.dumps(STUDIO_PRESET_SCHEMA, ensure_ascii=False)}\n\n"
             f"DSL & ENGINES:\n{STUDIO_GUIDE_SECTIONS['cava']['summary']}\n{STUDIO_GUIDE_SECTIONS['particles']['summary']}\n{STUDIO_GUIDE_SECTIONS['dsl']['summary']}"
         )

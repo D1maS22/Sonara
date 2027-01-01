@@ -99,13 +99,13 @@ Item {
         // --- Потоки / Корутины (std::this_thread) ---
         { name: "sleep_for", cat: "thread", trig: "any", clickOnly: false, sig: "sleep_for(time, s | ms | m)", example: "sleep_for(2, s);", desc: tr("studio_api_sleep_for", "Pauses this layer's thread for the given duration (like std::this_thread::sleep_for). Background animations (orbit, follow_path) keep running."), def: "_th.wakeT = t + sec;\n_th.pc = nextStep; break;" },
         { name: "sleep_until", cat: "thread", trig: "any", clickOnly: false, sig: 'sleep_until(sec, s)  |  sleep_until("HH:MM:SS")', example: "sleep_until(10, s);", desc: tr("studio_api_sleep_until", "Pauses the layer thread until a specific scene timer second or system clock time (like std::this_thread::sleep_until)."), def: "if (root.t < targetSec) break;\n// or Qt.formatTime(...) < \"12:00:00\"" },
-        { name: "wait_until", cat: "thread", trig: "any", clickOnly: false, sig: "wait_until(anim_done | clicked | bass > 0.6)", example: "wait_until(anim_done);", desc: tr("studio_api_wait_until", "Waits until a condition becomes true: anim_done (path/sound end), clicked, bass > 0.6, cursor_active, has_windows."), def: "if (!(cond)) break;\n_th.pc = nextStep; continue;" },
+        { name: "wait_until", cat: "thread", trig: "any", clickOnly: false, sig: "wait_until(anim_done | clicked | prox(cursor, 25) > 0.5)", example: "wait_until(anim_done);", desc: tr("studio_api_wait_until", "Waits until a condition becomes true: anim_done, clicked, bass > 0.6, cursor_active, has_windows, or prox(target, radius) > 0.5."), def: "if (!(cond)) break;\n_th.pc = nextStep; continue;" },
         { name: "loop", cat: "thread", trig: "any", clickOnly: false, sig: "loop(N) { ... }  |  loop() { ... }", example: "loop(5) {\n    set_color(#38bdf8);\n    sleep_for(500, ms);\n    set_color(#f472b6);\n    sleep_for(500, ms);\n}", desc: tr("studio_api_loop", "Repeats ONLY the enclosed { ... } block N times (or infinitely), then continues after }. Without loop, a thread runs once."), def: "_th.lc[id] = 0; ... if (++_th.lc[id] < N) goto bodyStart;" },
         { name: "on", cat: "hitbox", trig: "onHitbox", clickOnly: false, sig: "on(zone[, sense]) { ... }", example: "on(center) {\n    loop(4) {\n        play_sound(Click, 1);\n        wait(1, s);\n    }\n}", desc: tr("studio_api_on", "Runs continuously while the object is touching hitbox zone. Optional sense: object | cursor | click | window."), def: "if (_hb.now) { ... }" },
         { name: "on_pass", cat: "hitbox", trig: "onHitbox", clickOnly: false, sig: "on_pass(zone[, sense]) { ... }", example: "on_pass(center) {\n    play_sound(Click, 1);\n    set_color(#38bdf8);\n}", desc: tr("studio_api_on_pass", "Fires once on first enter/collision with hitbox zone. A coroutine (loop/wait) finishes even after leaving."), def: "if (_hb.enter) { startCoroutine(); }" },
         { name: "on_way", cat: "hitbox", trig: "onHitbox", clickOnly: false, sig: "on_way(zone[, sense]) { ... }", example: "on_way(center) {\n    play_sound(Pop, 0.8);\n    set_color(#f472b6);\n}", desc: tr("studio_api_on_way", "Fires once each time the object exits hitbox zone."), def: "if (_hb.exit) { startCoroutine(); }" },
         { name: "wait", cat: "thread", trig: "any", clickOnly: false, sig: "wait(time, s | ms | m)", example: "wait(1, s);", desc: tr("studio_api_wait", "Short alias for sleep_for(time, unit) — pauses a thread/loop."), def: "_th.wakeT = t + sec;" },
-        { name: "if", cat: "thread", trig: "any", clickOnly: false, sig: "if (cond) { ... }", example: "if (bass > 0.6) {\n    play_sound(Kick, 0.75);\n}", desc: tr("studio_api_if", "Executes the { ... } block when condition is true (bass > 0.6, cursor_active, has_windows, clicked, anim_done)."), def: "if (cond) goto bodyStart; else goto after;" },
+        { name: "if", cat: "thread", trig: "any", clickOnly: false, sig: "if (cond) { ... }", example: "if (bass > 0.6) {\n    play_sound(Kick, 0.75);\n}", desc: tr("studio_api_if", "Executes the { ... } block when condition is true (bass > 0.6, cursor_active, has_windows, clicked, anim_done, prox(...), max/min/clamp)."), def: "if (cond) goto bodyStart; else goto after;" },
         { name: "spawn", cat: "thread", trig: "any", clickOnly: false, sig: "spawn(shape | layer | asset) { ... }", example: "spawn(ring) {\n    start_pos[x=0, y=0, size=100, col=#38bdf8, life_time=2.5];\n    breathe(0.4, 3);\n}", desc: tr("studio_api_spawn", "Dynamically spawns a new object (shape, layer copy by name, or asset) with its own independent script inside { ... }."), def: "root.spawnObj(id, ox, oy, col, zLayer);" },
         { name: "start_pos", cat: "form", trig: "any", clickOnly: false, sig: "start_pos[x=0, y=0, size=140, scale_x=1, scale_y=1, rot=0, alpha=0.9, col=#38bdf8, life_time=-1]", example: "start_pos[\n    x=0, y=10,\n    size=160, col=#f472b6,\n    life_time=4\n];", desc: tr("studio_api_start_pos", "Sets initial parameters on first appearance (or inside spawn). Any keys can be omitted or written in any order."), def: "_th.ox=...; _th.oy=...; _th.lifeTime=...;" },
         { name: "stop_loop", cat: "thread", trig: "any", clickOnly: false, sig: "stop_loop;", example: "loop() {\n    play_sound(Click, 0.8);\n    wait(0.5, s);\n    if (bass > 0.7) { stop_loop; }\n}", desc: tr("studio_api_stop_loop", "Immediately exits the current loop { ... } block to the next statement after }."), def: "_th.pc = loopAfterPc; continue;" },
@@ -146,7 +146,8 @@ Item {
         { name: "hue_shift", cat: "color", trig: "any", clickOnly: false, sig: "hue_shift(speed = 0.2)", example: "hue_shift(t * 0.25);", desc: tr("studio_api_hue_shift", "Shifts object Hue around the color wheel."), def: "hueOff += speed;" },
         { name: "attract", cat: "cursor", trig: "onCursor", clickOnly: false, sig: "attract(strength = 0.18)", example: "attract(0.22);", desc: tr("studio_api_attract", "Smoothly pulls object toward the mouse cursor."), def: "ox += (root.cursorX - ox) * strength;" },
         { name: "repel", cat: "cursor", trig: "onCursor", clickOnly: false, sig: "repel(radius = 22, strength = 8)", example: "repel(24, 9);", desc: tr("studio_api_repel", "Pushes object away from the cursor within radius."), def: "if (dist < radius) ox += (dx/dist) * force;" },
-        { name: "proximity", cat: "cursor", trig: "any", clickOnly: false, sig: "proximity(radius = 25, boost = 1.0, min_alpha = 0)", example: "proximity(25, 1.5);", desc: tr("studio_api_proximity", "Smoothly reveals the object as the mouse approaches within radius (%H), hiding it to min_alpha (default 0) when far or inactive. Works in onTick or onCursor."), def: "al = Math.max(min, Math.min(1, boost - dist / (radius * _u)));" },
+        { name: "proximity", cat: "cursor", trig: "any", clickOnly: false, sig: "proximity(target, radius = 25, curve = smooth) { ... }", example: "proximity(cursor, 25) {\n    alpha = 0.1 + p * 0.9;\n}", desc: tr("studio_api_proximity", "Distance sensor block (0.0 far -> 1.0 close via `p`). Target: cursor, window, LayerName/HitboxTag, or (x, y). Curves: smooth, linear, ease_in, ease_out, step."), def: "const p = root.calcProx(target, radius, curve, ox, oy); /* 0..1 */" },
+        { name: "prox", cat: "cursor", trig: "any", clickOnly: false, sig: "prox(target, radius = 25, curve = smooth)", example: "alpha = max(prox(cursor, 25), prox(Orb_1, 20));", desc: tr("studio_api_prox", "Inline distance sensor returning 0.0 .. 1.0 for formulas and if(). Target: cursor, window, LayerName/HitboxTag, or (x, y)."), def: "root.calcProx(target, radius, curve, ox, oy)  // 0.0 .. 1.0" },
         { name: "parallax", cat: "cursor", trig: "onWorld", clickOnly: false, sig: "parallax(strength = 6)", example: "parallax(7);", desc: tr("studio_api_parallax", "Shifts object during 3×3 workspace transitions."), def: "ox -= root.worldX * strength;" },
         { name: "orbit_window", cat: "cursor", trig: "onWindow", clickOnly: false, sig: "orbit_window(pad = 5, speed = 0.8)", example: "orbit_window(6, 0.9);", desc: tr("studio_api_orbit_window", "Orbits object around an open Hyprland window."), def: "ox = w.cx + Math.cos(t * speed) * (w.w/2 + pad);" },
         { name: "avoid_window", cat: "cursor", trig: "onWindow", clickOnly: false, sig: "avoid_window(pad = 6)", example: "avoid_window(7);", desc: tr("studio_api_avoid_window", "Moves object clear of the active window area."), def: "if (insideWindow) oy = Math.max(40, w.y - pad);" },
@@ -164,6 +165,7 @@ Item {
         { name: "radius", cat: "var", trig: "any", clickOnly: false, sig: "radius  (= += -= *=)", example: "radius += bass * 40;", desc: tr("studio_api_var_radius", "Base object size in pixels."), def: "rad += bass * 40;" },
         { name: "layer", cat: "var", trig: "any", clickOnly: false, sig: "layer  (= += -=)", example: "layer = 1;", desc: tr("studio_api_var_layer", "Object Z-layer (integer: -1 below 0, +1 above 0)."), def: "zLayer = 1;" },
         { name: "hue", cat: "var", trig: "any", clickOnly: false, sig: "hue  (= += -= *=)", example: "hue += t * 0.1;", desc: tr("studio_api_var_hue", "Color hue shift (0.0 .. 1.0)."), def: "hueOff += t * 0.1;" },
+        { name: "p", cat: "var", trig: "any", clickOnly: false, sig: "p  (read-only 0.0 .. 1.0 in proximity)", example: "scale = 1.0 + p * 0.5;", desc: tr("studio_api_var_p", "Proximity strength (0.0 far -> 1.0 close) available inside a proximity(...) { ... } block."), def: "const p = root.calcProx(target, radius, curve, ox, oy);" },
         { name: "life_time", cat: "var", trig: "any", clickOnly: false, sig: "life_time  (= -1 | sec)", example: "life_time = 4.5;", desc: tr("studio_api_var_life_time", "Object lifetime in seconds (-1 = infinite)."), def: "lifeTime = 4.5; // -1 = ∞" }
     ]
 
@@ -171,10 +173,11 @@ Item {
         { name: "Audio Dancer", trig: "onBeat", desc: tr("studio_pre_audio_dancer", "Pulse + subtle shake on bass beats"), dsl: "scale += bass * 0.42;\nshake(1.6);" },
         { name: "Rainbow Satellite", trig: "onBeat", desc: tr("studio_pre_rainbow_sat", "Orbital flight with HSV color cycling"), dsl: "orbit(14, 1.1);\nhue_shift(0.16);" },
         { name: "Floating Spirit", trig: "onBeat", desc: tr("studio_pre_floating", "Calm vertical float + gentle breathing"), dsl: "float_y(4.5, 1.4);\nbreathe(0.16, 2.0);" },
-        { name: "Magnetic Cursor", trig: "onCursor", desc: tr("studio_pre_mag_cursor", "Smooth pull toward mouse cursor"), dsl: "attract(0.24);\nlookAtCursor();" },
-        { name: "Shy Orb", trig: "onCursor", desc: tr("studio_pre_shy_orb", "Runs away when cursor gets close"), dsl: "repel(0.32);" },
-        { name: "Click Explosion", trig: "onClick", desc: tr("studio_pre_click_boom", "Shockwave + burst of 16 sparks on click"), dsl: "shockwave(1.35);\nburst(16);" },
-        { name: "Spatial Parallax", trig: "onWorld", desc: tr("studio_pre_parallax", "Depth shift on 3×3 workspace transitions"), dsl: "parallax(8);" }
+        { name: "Magnetic Cursor", trig: "onCursor", desc: tr("studio_pre_mag_cursor", "Smooth pull toward mouse cursor"), dsl: "attract(0.24);" },
+        { name: "Shy Orb", trig: "onCursor", desc: tr("studio_pre_shy_orb", "Runs away when cursor gets close"), dsl: "repel(24, 9);" },
+        { name: "Click Explosion", trig: "onClick", desc: tr("studio_pre_click_boom", "Shockwave + burst of 16 sparks on click"), dsl: "ripple(1.35);\nburst(16);" },
+        { name: "Spatial Parallax", trig: "onWorld", desc: tr("studio_pre_parallax", "Depth shift on 3×3 workspace transitions"), dsl: "parallax(8);" },
+        { name: "Proximity Reveal", trig: "onTick", desc: tr("studio_pre_prox_reveal", "Smooth fade-in & zoom as cursor approaches"), dsl: "proximity(cursor, 28, smooth) {\n    alpha = 0.1 + p * 0.9;\n    scale = 1.0 + p * 0.25;\n}" }
     ]
 
     readonly property var filteredApi: {
@@ -311,6 +314,11 @@ Item {
             const hdr = rawHdr.trim()
             if (/^loop(?:\s*\(\s*\d*\s*\))?$/.test(hdr)) return
             if (/^if\s*\(.+\)$/.test(hdr)) return
+            const mProx = hdr.match(/^proximity\s*\((.+)\)$/)
+            if (mProx) {
+                if (!mProx[1].trim()) errs.push(dock.tr("studio_dsl_proximity_args", "proximity expects (target, radius[, curve]), e.g. proximity(cursor, 25) { ... }"))
+                return
+            }
             const mSpawn = hdr.match(/^spawn\s*\(([^)]*)\)$/)
             if (mSpawn) {
                 if (!mSpawn[1].trim()) errs.push(dock.tr("studio_dsl_spawn_req", "spawn(name) requires a shape, layer name or asset"))
@@ -340,7 +348,7 @@ Item {
                 }
                 return
             }
-            errs.push(dock.tr("studio_dsl_unknown_block", "Unknown block '{hdr} { ... }' (use: loop, if, on, on_pass, on_way, spawn)", { hdr: hdr }))
+            errs.push(dock.tr("studio_dsl_unknown_block", "Unknown block '{hdr} { ... }' (use: loop, if, proximity, on, on_pass, on_way, spawn)", { hdr: hdr }))
         }
 
         while (i < n) {
@@ -366,7 +374,7 @@ Item {
             if (paren === 0 && bracket === 0) {
                 if (ch === ";" || ch === "\n") {
                     const cur = buf.trim()
-                    if (cur && /^(?:loop(?:\s*\([^)]*\))?|if\s*\([^)]*\)|(?:on|on_pass|on_way|spawn)\s*\([^)]*\))$/.test(cur)) {
+                    if (cur && /^(?:loop(?:\s*\(.*\))?|if\s*\(.+\)|(?:on|on_pass|on_way|spawn|proximity)\s*\(.+\))$/.test(cur)) {
                         let j = i + 1
                         while (j < n && (src[j] === " " || src[j] === "\t" || src[j] === "\r" || src[j] === "\n")) j++
                         if (j < n && src[j] === "{") { i++; continue }
@@ -2627,8 +2635,19 @@ Item {
                 Layout.fillWidth: true; spacing: 4
                 Repeater {
                     model: [
-                        { id: "all", label: "All" }, { id: "thread", label: "Thread" }, { id: "text", label: "Text" }, { id: "audio", label: "Audio" }, { id: "part", label: "Part" }, { id: "obj", label: "Obj" }, { id: "move", label: "Move" }, { id: "color", label: "Color" },
-                        { id: "form", label: "Form" }, { id: "cursor", label: "Cursor/Win" }, { id: "click", label: "Click" }, { id: "var", label: "Vars" }
+                        { id: "all", label: dock.tr("studio_api_cat_all", "All") },
+                        { id: "thread", label: dock.tr("studio_api_cat_thread", "Thread") },
+                        { id: "hitbox", label: dock.tr("studio_api_cat_hitbox", "Hitbox") },
+                        { id: "text", label: dock.tr("studio_api_cat_text", "Text") },
+                        { id: "audio", label: dock.tr("studio_api_cat_audio", "Audio") },
+                        { id: "part", label: dock.tr("studio_api_cat_part", "Part") },
+                        { id: "obj", label: dock.tr("studio_api_cat_obj", "Obj") },
+                        { id: "move", label: dock.tr("studio_api_cat_move", "Move") },
+                        { id: "color", label: dock.tr("studio_api_cat_color", "Color") },
+                        { id: "form", label: dock.tr("studio_api_cat_form", "Form") },
+                        { id: "cursor", label: dock.tr("studio_api_cat_cursor", "Cursor/Win") },
+                        { id: "click", label: dock.tr("studio_api_cat_click", "Click") },
+                        { id: "var", label: dock.tr("studio_api_cat_var", "Vars") }
                     ]
                     delegate: DockBtn {
                         required property var modelData
