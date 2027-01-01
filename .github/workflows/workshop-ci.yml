@@ -7,6 +7,8 @@ on:
     branches: [workshop]
     paths:
       - "scenes/**"
+      - "packages/**"
+      - "previews/**"
       - "tools/build_index.py"
 
 permissions:
@@ -22,7 +24,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate scenes (sandbox & manifests)
+      - name: Validate scenes & packages (sandbox & manifests)
         run: python3 tools/build_index.py --check
 
       - name: Rebuild index.json on workshop
@@ -32,7 +34,7 @@ jobs:
           if ! git diff --quiet index.json; then
             git config user.name "sonara-workshop-bot"
             git config user.email "bot@users.noreply.github.com"
-            git add index.json
+            git add index.json previews/
             git commit -m "chore: rebuild index.json [skip ci]"
             git push
           fi

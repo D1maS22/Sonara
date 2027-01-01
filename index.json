@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2027-01-01T02:03:27Z",
+  "generatedAt": "2027-01-01T02:09:08Z",
   "items": [
     {
       "id": "ambi-orbs",
@@ -84,6 +84,36 @@
       }
     },
     {
+      "id": "chibi-neko",
+      "version": "1.0.0",
+      "author": "dimas(Kenrai)",
+      "title": {
+        "ru": "Chibi Neko",
+        "en": "Chibi Neko",
+        "uk": "Chibi Neko"
+      },
+      "description": {
+        "ru": "Interactive anime chibi in a neon loft room: walks the floor, sits on the beanbag & shell frames, eats popcorn during videos, and reacts to AI & audio.",
+        "en": "Interactive anime chibi in a neon loft room: walks the floor, sits on the beanbag & shell frames, eats popcorn during videos, and reacts to AI & audio.",
+        "uk": "Interactive anime chibi in a neon loft room: walks the floor, sits on the beanbag & shell frames, eats popcorn during videos, and reacts to AI & audio."
+      },
+      "tags": [
+        "interactive",
+        "clicks",
+        "chibi",
+        "audio"
+      ],
+      "preview": "previews/chibi-neko.png",
+      "archive": "packages/chibi-neko-v1.0.0.sonara-canvas.zip",
+      "sha256": "a1c98f3875b58980383f6f559321d30a85c0ba9b19451add7dcaed94000f92ce",
+      "sizeKB": 6886,
+      "files": {
+        "archive": "packages/chibi-neko-v1.0.0.sonara-canvas.zip",
+        "sha256": "a1c98f3875b58980383f6f559321d30a85c0ba9b19451add7dcaed94000f92ce",
+        "preview": "previews/chibi-neko.png"
+      }
+    },
+    {
       "id": "constellation",
       "version": "1.0.0",
       "author": "D1maS22",
@@ -108,6 +138,66 @@
         "main": "scenes/constellation/main.qml",
         "mainSha256": "f7ec1dfdd9d6da04d3afc08e798a24a203de9cbf9eb67905a0f3e2361a83911c",
         "preview": "scenes/constellation/preview.png"
+      }
+    },
+    {
+      "id": "hover-clock",
+      "version": "1.0.0",
+      "author": "dimas(Kenrai)",
+      "title": {
+        "en": "Hover Clock",
+        "ru": "Hover Clock",
+        "uk": "Hover Clock"
+      },
+      "description": {
+        "en": "Created in Sonara Studio (CANVAS_API v1.1).",
+        "ru": "Created in Sonara Studio (CANVAS_API v1.1).",
+        "uk": "Created in Sonara Studio (CANVAS_API v1.1)."
+      },
+      "tags": [
+        "interactive",
+        "clicks",
+        "studio",
+        "audio"
+      ],
+      "preview": "previews/hover-clock.png",
+      "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
+      "sha256": "8e9d4d9286a4b2575f33b48162c3a448a73005b7349138d01fcfd5fa372c65bd",
+      "sizeKB": 1720,
+      "files": {
+        "archive": "packages/hover-clock-v1.0.0.sonara-canvas.zip",
+        "sha256": "8e9d4d9286a4b2575f33b48162c3a448a73005b7349138d01fcfd5fa372c65bd",
+        "preview": "previews/hover-clock.png"
+      }
+    },
+    {
+      "id": "warp-path",
+      "version": "1.0.0",
+      "author": "dimas(Kenrai)",
+      "title": {
+        "en": "Warp Path",
+        "ru": "Warp Path",
+        "uk": "Warp Path"
+      },
+      "description": {
+        "en": "Created in Sonara Studio (CANVAS_API v1.1).",
+        "ru": "Created in Sonara Studio (CANVAS_API v1.1).",
+        "uk": "Created in Sonara Studio (CANVAS_API v1.1)."
+      },
+      "tags": [
+        "interactive",
+        "clicks",
+        "studio",
+        "audio"
+      ],
+      "preview": "previews/warp-path.png",
+      "archive": "packages/warp-path-v1.0.0.sonara-canvas.zip",
+      "sha256": "94c6a9cb12af455614aa8687792c694238eea3db9565327ce5e51db682df9c0e",
+      "sizeKB": 27,
+      "files": {
+        "archive": "packages/warp-path-v1.0.0.sonara-canvas.zip",
+        "sha256": "94c6a9cb12af455614aa8687792c694238eea3db9565327ce5e51db682df9c0e",
+        "preview": "previews/warp-path.png"
       }
     }
   ]
