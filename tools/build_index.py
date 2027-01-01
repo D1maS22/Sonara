@@ -299,6 +299,14 @@ def main() -> int:
         print(f"Check passed: {len(items)} scene(s) valid.")
         return 0
 
+    if os.path.isfile(INDEX_FILE):
+        try:
+            prev = json.load(open(INDEX_FILE, "r", encoding="utf-8"))
+            if isinstance(prev, dict) and prev.get("items") == items:
+                print(f"Index up to date ({len(items)} scenes) — skipping write.")
+                return 0
+        except Exception:
+            pass
     index_obj = {
         "schema": 1,
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

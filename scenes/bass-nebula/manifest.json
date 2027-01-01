@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "bass-nebula",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "D1maS22",
   "title": {
     "ru": "Бас-Аура",
@@ -21,6 +21,14 @@
   "entry": "main.qml",
   "preview": "preview.png",
   "settings": [
+    {
+      "type": "section",
+      "label": {
+        "ru": "Спектр и свечение",
+        "en": "Spectrum & glow",
+        "uk": "Спектр і світіння"
+      }
+    },
     {
       "key": "ringIntensity",
       "type": "slider",
@@ -59,6 +67,14 @@
       "max": 2.2,
       "step": 0.1,
       "default": 1.0
+    },
+    {
+      "type": "section",
+      "label": {
+        "ru": "Эффекты и курсор",
+        "en": "Effects & cursor",
+        "uk": "Ефекти та курсор"
+      }
     },
     {
       "key": "shockwaves",

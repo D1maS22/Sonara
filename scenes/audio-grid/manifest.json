@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "audio-grid",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "D1maS22",
   "title": {
     "ru": "Кибер-горизонт",
@@ -21,6 +21,14 @@
   "entry": "main.qml",
   "preview": "preview.png",
   "settings": [
+    {
+      "type": "section",
+      "label": {
+        "ru": "Солнце",
+        "en": "Sun",
+        "uk": "Сонце"
+      }
+    },
     {
       "key": "sunSize",
       "type": "slider",
@@ -61,6 +69,14 @@
       "default": 1.0
     },
     {
+      "type": "section",
+      "label": {
+        "ru": "Трасса и цвета",
+        "en": "Grid & colors",
+        "uk": "Траса та кольори"
+      }
+    },
+    {
       "key": "gridSpeed",
       "type": "slider",
       "label": {
@@ -85,6 +101,14 @@
       "max": 0.6,
       "step": 0.05,
       "default": 0.15
+    },
+    {
+      "type": "section",
+      "label": {
+        "ru": "Окружение",
+        "en": "Scenery",
+        "uk": "Оточення"
+      }
     },
     {
       "key": "showPalms",

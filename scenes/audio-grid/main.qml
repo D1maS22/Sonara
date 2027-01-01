@@ -11,6 +11,7 @@ Item {
     property bool cursorActive: false
     property bool paused: false
     property bool onBattery: false
+    property string powerProfile: "balanced"
     property var winRects: []
     property var cfg: ({})
 
@@ -228,11 +229,16 @@ Item {
         return s / ((b - a) * 100.0)
     }
 
-    function drawPalmOnCtx(ctx, baseX, baseY, crownX, crownY, scale, rimColor, facingSign) {
-        const ctrlX = baseX + (crownX - baseX) * 0.25 + facingSign * 28 * scale
-        const ctrlY = baseY + (crownY - baseY) * 0.58
+    function drawPalmOnCtx(ctx, baseX, baseY, crownX, crownY, scale, rimRgb, facingSign, variant) {
+        const fillCol = "#05020b"
+        const v = variant || 0
+        const rgb = Array.isArray(rimRgb) ? rimRgb : root.neonCyan
 
-        const steps = 12
+        // 1. Геометрия ствола
+        const ctrlX = baseX + (crownX - baseX) * 0.24 - facingSign * (28 + (v % 2) * 14) * scale
+        const ctrlY = baseY + (crownY - baseY) * 0.56
+
+        const steps = 34
         const leftPts = []
         const rightPts = []
         for (let i = 0; i <= steps; i++) {
@@ -245,21 +251,193 @@ Item {
             const len = Math.sqrt(tx * tx + ty * ty) || 1
             const nx = -ty / len
             const ny = tx / len
-            const halfW = (11.5 * (1.0 - s * 0.68)) * scale
-            leftPts.push({ x: px + nx * halfW, y: py + ny * halfW })
-            rightPts.push({ x: px - nx * halfW, y: py - ny * halfW })
+
+            const flare = s < 0.14 ? Math.pow(1.0 - s / 0.14, 2.0) * 6.5 : 0.0
+            const baseHalf = (15.5 * Math.pow(1.0 - s, 1.50) + 4.4 + flare) * scale
+            const notch = (i > 2 && i < steps - 1) ? ((i % 2 === 0) ? 1.07 : 0.94) : 1.0
+            const halfW = baseHalf * notch
+            leftPts.push({ x: px - nx * halfW, y: py - ny * halfW })
+            rightPts.push({ x: px + nx * halfW, y: py + ny * halfW })
         }
+
+        function addFeatherBlade(lx, ly, utx, uty, dirX, dirY, gravPull, bLen, hw) {
+            const dLen = Math.sqrt(dirX * dirX + dirY * dirY) || 1
+            const l0x = dirX / dLen
+            const l0y = dirY / dLen
+
+            let tx = l0x * 0.72
+            let ty = l0y * 0.72 + gravPull
+            const tLen = Math.sqrt(tx * tx + ty * ty) || 1
+            tx /= tLen; ty /= tLen
+
+            const bx = lx + tx * bLen
+            const by = ly + ty * bLen
+            const mx = lx + l0x * bLen * 0.42
+            const my = ly + l0y * bLen * 0.42
+
+            let px = -l0y
+            let py = l0x
+            if (px * utx + py * uty < 0) { px = -px; py = -py }
+
+            const b1x = lx - utx * hw, b1y = ly - uty * hw
+            const b2x = lx + utx * hw, b2y = ly + uty * hw
+            const c1x = mx - px * hw * 0.46, c1y = my - py * hw * 0.46
+            const c2x = mx + px * hw * 0.46, c2y = my + py * hw * 0.46
+
+            ctx.moveTo(b1x, b1y)
+            ctx.quadraticCurveTo(c1x, c1y, bx, by)
+            ctx.quadraticCurveTo(c2x, c2y, b2x, b2y)
+            ctx.closePath()
+        }
+
+        const frondDefs = [
+            { ang: -2.18, len: 162, arch: 40, droop:  6, mode: "up",   wDown: 28, wUp: 24, cnt: 42 },
+            { ang: -1.80, len: 158, arch: 30, droop:  0, mode: "up",   wDown: 26, wUp: 24, cnt: 42 },
+            { ang: -1.36, len: 156, arch: 32, droop:  2, mode: "up",   wDown: 26, wUp: 24, cnt: 42 },
+            { ang: -0.96, len: 166, arch: 44, droop: 10, mode: "up",   wDown: 28, wUp: 24, cnt: 42 },
+
+            { ang: -2.62, len: 196, arch: 68, droop: 36, mode: "side", wDown: 48, wUp: 22, cnt: 50 },
+            { ang: -3.02, len: 192, arch: 58, droop: 64, mode: "side", wDown: 52, wUp: 18, cnt: 50 },
+            { ang: -0.52, len: 198, arch: 70, droop: 38, mode: "side", wDown: 48, wUp: 22, cnt: 50 },
+            { ang: -0.12, len: 194, arch: 60, droop: 66, mode: "side", wDown: 52, wUp: 18, cnt: 50 },
+
+            { ang:  2.72, len: 166, arch: 46, droop: 62, mode: "low",  wDown: 44, wUp: 16, cnt: 44 },
+            { ang:  2.26, len: 148, arch: 34, droop: 52, mode: "low",  wDown: 34, wUp: 18, cnt: 40 },
+            { ang:  0.42, len: 168, arch: 46, droop: 64, mode: "low",  wDown: 44, wUp: 16, cnt: 44 },
+            { ang:  0.88, len: 150, arch: 34, droop: 52, mode: "low",  wDown: 34, wUp: 18, cnt: 40 }
+        ]
+
+        function paintCrown(fillStyle) {
+            ctx.fillStyle = fillStyle
+            ctx.beginPath()
+            ctx.arc(crownX, crownY + 2 * scale, 11.0 * scale, 0, Math.PI * 2)
+            ctx.fill()
+
+            for (let fi = 0; fi < frondDefs.length; fi++) {
+                const fd = frondDefs[fi]
+                const jitterAng = Math.sin(fi * 2.3 + v * 1.7) * 0.065
+                const jitterLen = 1.0 + Math.cos(fi * 1.9 + v * 2.1) * 0.06
+                const a = fd.ang + jitterAng
+                const flen = fd.len * scale * jitterLen
+                const tipX = crownX + Math.cos(a) * flen
+                const tipY = crownY + Math.sin(a) * flen + fd.droop * scale
+                const midX = crownX + Math.cos(a) * (flen * 0.46)
+                const midY = crownY + Math.sin(a) * (flen * 0.46) - fd.arch * scale
+
+                const coreN = 18
+                const coreTop = []
+                const coreBot = []
+                for (let ci = 0; ci <= coreN; ci++) {
+                    const u = ci / coreN
+                    const inv = 1.0 - u
+                    const sx = inv * inv * crownX + 2 * inv * u * midX + u * u * tipX
+                    const sy = inv * inv * crownY + 2 * inv * u * midY + u * u * tipY
+                    const stx = 2 * inv * (midX - crownX) + 2 * u * (tipX - midX)
+                    const sty = 2 * inv * (midY - crownY) + 2 * u * (tipY - midY)
+                    const slen = Math.sqrt(stx * stx + sty * sty) || 1
+                    let dnx = -sty / slen
+                    let dny = stx / slen
+                    if (dny < 0) { dnx = -dnx; dny = -dny }
+
+                    const env = Math.pow(Math.sin(Math.pow(u, 0.72) * Math.PI), 0.72)
+                    const baseSpine = 2.6 * (1.0 - u * 0.80) * scale
+                    const dCore = baseSpine + env * fd.wDown * 0.44 * scale
+                    const uCore = baseSpine + env * fd.wUp * (fd.mode === "up" ? 0.42 : 0.34) * scale
+
+                    coreBot.push({ x: sx + dnx * dCore, y: sy + dny * dCore })
+                    coreTop.push({ x: sx - dnx * uCore, y: sy - dny * uCore })
+                }
+
+                ctx.beginPath()
+                for (let ci = 0; ci <= coreN; ci++) {
+                    if (ci === 0) ctx.moveTo(coreTop[ci].x, coreTop[ci].y)
+                    else ctx.lineTo(coreTop[ci].x, coreTop[ci].y)
+                }
+                for (let ci = coreN; ci >= 0; ci--) ctx.lineTo(coreBot[ci].x, coreBot[ci].y)
+                ctx.closePath()
+                ctx.fill()
+
+                ctx.beginPath()
+                const cnt = fd.cnt
+                for (let li = 0; li < cnt; li++) {
+                    const u = 0.04 + (li / Math.max(1, cnt - 1)) * 0.94
+                    const inv = 1.0 - u
+                    const lx = inv * inv * crownX + 2 * inv * u * midX + u * u * tipX
+                    const ly = inv * inv * crownY + 2 * inv * u * midY + u * u * tipY
+
+                    const stx = 2 * inv * (midX - crownX) + 2 * u * (tipX - midX)
+                    const sty = 2 * inv * (midY - crownY) + 2 * u * (tipY - midY)
+                    const slen = Math.sqrt(stx * stx + sty * sty) || 1
+                    const utx = stx / slen
+                    const uty = sty / slen
+
+                    let dnx = -uty
+                    let dny = utx
+                    if (dny < 0) { dnx = -dnx; dny = -dny }
+
+                    const env = Math.pow(Math.sin(Math.pow(u, 0.72) * Math.PI), 0.72)
+                    const clump = 0.76 + 0.36 * Math.pow(0.5 + 0.5 * Math.sin(li * 1.18 + fi * 2.1 + v * 1.3), 1.35)
+                    const micro = 0.90 + 0.20 * (0.5 + 0.5 * Math.sin(li * 4.3 + fi * 1.7))
+                    const lenMod = clump * micro
+                    const tipPull = (1.0 - u) * 0.22
+
+                    const dLen = (7.0 + env * fd.wDown * 1.18) * scale * lenMod
+                    const dHw = (2.2 + env * 2.2) * scale
+                    const fwdD = fd.mode === "up" ? 0.74 : (0.58 + u * 0.22)
+                    const sprD = fd.mode === "up" ? 0.68 : 0.78
+                    const gravD = fd.mode === "up" ? 0.16 : (0.34 + tipPull)
+                    addFeatherBlade(lx, ly, utx, uty, utx * fwdD + dnx * sprD, uty * fwdD + dny * sprD, gravD, dLen, dHw)
+
+                    const uLen = (5.0 + env * fd.wUp * (fd.mode === "up" ? 1.12 : 0.92)) * scale * (0.82 + 0.28 * (0.5 + 0.5 * Math.cos(li * 1.35 + fi * 1.9)))
+                    const uHw = (1.9 + env * 1.8) * scale
+                    const fwdU = fd.mode === "up" ? 0.74 : 0.84
+                    const sprU = fd.mode === "up" ? 0.68 : 0.44
+                    const gravU = fd.mode === "up" ? 0.12 : 0.08
+                    addFeatherBlade(lx, ly, utx, uty, utx * fwdU - dnx * sprU, uty * fwdU - dny * sprU, gravU, uLen, uHw)
+                }
+                ctx.fill()
+            }
+        }
+
+        ctx.save()
+        ctx.lineCap = "round"
+        ctx.lineJoin = "round"
+
+        // ПРОХОД 1 (контровой неон): сначала ствол, затем крона со сдвигом к солнцу
+        const rimSide = (facingSign > 0) ? rightPts : leftPts
+        const trunkRimGrad = ctx.createLinearGradient(0, crownY, 0, baseY)
+        trunkRimGrad.addColorStop(0.00, root.rgbaStr(rgb, 0.54))
+        trunkRimGrad.addColorStop(0.55, root.rgbaStr(rgb, 0.36))
+        trunkRimGrad.addColorStop(1.00, root.rgbaStr(rgb, 0.20))
 
         ctx.beginPath()
-        const rimSide = (facingSign > 0) ? rightPts : leftPts
         for (let i = 0; i < rimSide.length; i++) {
-            if (i === 0) ctx.moveTo(rimSide[i].x, rimSide[i].y)
-            else ctx.lineTo(rimSide[i].x, rimSide[i].y)
+            const rx = rimSide[i].x + facingSign * 1.1 * scale
+            const ry = rimSide[i].y
+            if (i === 0) ctx.moveTo(rx, ry)
+            else ctx.lineTo(rx, ry)
         }
-        ctx.strokeStyle = rimColor
-        ctx.lineWidth = 2.6 * scale
+        ctx.strokeStyle = trunkRimGrad
+        ctx.lineWidth = 2.2 * scale
         ctx.stroke()
 
+        // Односторонний контровой свет строго на солнечной половине кроны (в продолжение ствола)
+        const rSpan = 215 * scale
+        const crownRimGrad = ctx.createLinearGradient(
+            crownX + facingSign * rSpan, crownY,
+            crownX - facingSign * 4 * scale, crownY
+        )
+        crownRimGrad.addColorStop(0.00, root.rgbaStr(rgb, 0.72))
+        crownRimGrad.addColorStop(0.55, root.rgbaStr(rgb, 0.46))
+        crownRimGrad.addColorStop(0.86, root.rgbaStr(rgb, 0.16))
+        crownRimGrad.addColorStop(1.00, root.rgbaStr(rgb, 0.00))
+
+        ctx.save()
+        ctx.translate(facingSign * 1.9 * scale, 0.0)
+        paintCrown(crownRimGrad)
+        ctx.restore()
+
+        // ПРОХОД 2 (чистый тёмный силуэт поверх — перекрывает всё лишнее, оставляя ровный контур)
         ctx.beginPath()
         for (let i = 0; i < leftPts.length; i++) {
             if (i === 0) ctx.moveTo(leftPts[i].x, leftPts[i].y)
@@ -267,61 +445,12 @@ Item {
         }
         for (let i = rightPts.length - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y)
         ctx.closePath()
-        ctx.fillStyle = "#07030e"
+        ctx.fillStyle = fillCol
         ctx.fill()
 
-        const frondDefs = [
-            { ang: -2.75, len: 138, arch: 44, droop: 52 },
-            { ang: -2.28, len: 152, arch: 58, droop: 36 },
-            { ang: -1.78, len: 146, arch: 62, droop: 28 },
-            { ang: -1.25, len: 148, arch: 58, droop: 32 },
-            { ang: -0.72, len: 156, arch: 52, droop: 44 },
-            { ang: -0.22, len: 144, arch: 38, droop: 56 },
-            { ang:  0.30, len: 118, arch: 24, droop: 54 },
-            { ang:  2.88, len: 112, arch: 22, droop: 52 }
-        ]
+        paintCrown(fillCol)
 
-        ctx.lineCap = "round"
-        for (let fi = 0; fi < frondDefs.length; fi++) {
-            const fd = frondDefs[fi]
-            const a = fd.ang
-            const flen = fd.len * scale
-            const tipX = crownX + Math.cos(a) * flen
-            const tipY = crownY + Math.sin(a) * flen + fd.droop * scale
-            const midX = crownX + Math.cos(a) * (flen * 0.52)
-            const midY = crownY + Math.sin(a) * (flen * 0.52) - fd.arch * scale
-
-            ctx.beginPath()
-            ctx.moveTo(crownX, crownY)
-            ctx.quadraticCurveTo(midX, midY, tipX, tipY)
-            ctx.strokeStyle = rimColor
-            ctx.lineWidth = 3.0 * scale
-            ctx.stroke()
-
-            ctx.beginPath()
-            ctx.moveTo(crownX, crownY)
-            ctx.quadraticCurveTo(midX, midY, tipX, tipY)
-            ctx.strokeStyle = "#07030e"
-            ctx.lineWidth = 3.2 * scale
-            ctx.stroke()
-
-            const leafCount = 13
-            ctx.beginPath()
-            for (let li = 1; li <= leafCount; li++) {
-                const u = li / (leafCount + 1)
-                const inv = 1.0 - u
-                const lx = inv * inv * crownX + 2 * inv * u * midX + u * u * tipX
-                const ly = inv * inv * crownY + 2 * inv * u * midY + u * u * tipY
-                const env = Math.sin(u * Math.PI)
-                const bladeLen = (14 + env * 34) * scale
-                const sideDrift = (Math.cos(a) >= 0 ? 1 : -1) * (6 + u * 10) * scale
-                ctx.moveTo(lx, ly)
-                ctx.quadraticCurveTo(lx + sideDrift * 0.5, ly + bladeLen * 0.45, lx + sideDrift, ly + bladeLen)
-            }
-            ctx.strokeStyle = "#07030e"
-            ctx.lineWidth = 2.3 * scale
-            ctx.stroke()
-        }
+        ctx.restore()
     }
 
     // ---------- СЛОЙ 1 (статичный): небо, звёзды, корона заката и земля ----------
@@ -764,15 +893,15 @@ Item {
     Canvas {
         id: palmLeftCanvas
         visible: root.cfgShowPalms
-        width: Math.max(4, Math.round(root.width * 0.30))
+        width: Math.max(4, Math.round(root.width * 0.36))
         height: Math.max(4, root.height)
-        x: Math.round(-22 - root.parX * 52)
+        x: Math.round(-16 - root.parX * 48)
         y: 0
         antialiasing: true
         transform: Rotation {
-            origin.x: 24
+            origin.x: 16
             origin.y: palmLeftCanvas.height
-            angle: Math.sin(root.t * 0.85) * 1.15 + root.parX * 1.5
+            angle: Math.sin(root.t * 0.82) * 0.85 + root.parX * 1.4
         }
         onAvailableChanged: if (available) requestPaint()
 
@@ -783,15 +912,15 @@ Item {
             const pScale = Math.min(root.width / 1920.0, root.height / 1080.0)
             root.drawPalmOnCtx(
                 ctx,
-                width * 0.16, height + 30,
-                width * 0.44, height * 0.34,
-                0.78 * pScale, root.rgbaStr(root.neonPink, 0.45), 1
+                width * 0.20, height + 36,
+                width * 0.58, height * 0.44,
+                0.76 * pScale, root.neonPink, 1, 1
             )
             root.drawPalmOnCtx(
                 ctx,
-                width * 0.04, height + 40,
-                width * 0.28, height * 0.22,
-                1.08 * pScale, root.rgbaStr(root.neonCyan, 0.42), 1
+                width * 0.02, height + 44,
+                width * 0.34, height * 0.22,
+                1.12 * pScale, root.neonCyan, 1, 0
             )
         }
     }
@@ -799,15 +928,15 @@ Item {
     Canvas {
         id: palmRightCanvas
         visible: root.cfgShowPalms
-        width: Math.max(4, Math.round(root.width * 0.30))
+        width: Math.max(4, Math.round(root.width * 0.36))
         height: Math.max(4, root.height)
-        x: Math.round(root.width - width + 22 - root.parX * 52)
+        x: Math.round(root.width - width + 16 - root.parX * 48)
         y: 0
         antialiasing: true
         transform: Rotation {
-            origin.x: palmRightCanvas.width - 24
+            origin.x: palmRightCanvas.width - 16
             origin.y: palmRightCanvas.height
-            angle: -Math.sin(root.t * 0.78 + 1.6) * 1.15 + root.parX * 1.5
+            angle: -Math.sin(root.t * 0.76 + 1.6) * 0.85 + root.parX * 1.4
         }
         onAvailableChanged: if (available) requestPaint()
 
@@ -818,21 +947,25 @@ Item {
             const pScale = Math.min(root.width / 1920.0, root.height / 1080.0)
             root.drawPalmOnCtx(
                 ctx,
-                width * 0.84, height + 30,
-                width * 0.56, height * 0.37,
-                0.76 * pScale, root.rgbaStr(root.neonCyan, 0.45), -1
+                width * 0.80, height + 36,
+                width * 0.42, height * 0.47,
+                0.72 * pScale, root.neonCyan, -1, 3
             )
             root.drawPalmOnCtx(
                 ctx,
-                width * 0.96, height + 40,
-                width * 0.72, height * 0.24,
-                1.06 * pScale, root.rgbaStr(root.neonPink, 0.42), -1
+                width * 0.98, height + 44,
+                width * 0.66, height * 0.25,
+                1.08 * pScale, root.neonPink, -1, 2
             )
         }
     }
 
     Timer {
-        interval: root.hasWindows ? 140 : (root.onBattery ? 75 : 38)
+        interval: {
+            if (root.powerProfile === "performance") return root.onBattery ? 38 : 18
+            if (root.onBattery) return root.hasWindows ? 90 : 70
+            return root.hasWindows ? 45 : 30
+        }
         repeat: true
         running: !root.paused && root.visible && root.width > 0 && root.height > 0
         onTriggered: {

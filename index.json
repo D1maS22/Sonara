@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "generatedAt": "2027-01-01T02:09:39Z",
+  "generatedAt": "2027-01-01T02:16:01Z",
   "items": [
     {
       "id": "ambi-orbs",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "D1maS22",
       "title": {
         "ru": "Амби-Сферы",
@@ -31,7 +31,7 @@
     },
     {
       "id": "audio-grid",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "D1maS22",
       "title": {
         "ru": "Кибер-горизонт",
@@ -52,13 +52,13 @@
       "files": {
         "manifest": "scenes/audio-grid/manifest.json",
         "main": "scenes/audio-grid/main.qml",
-        "mainSha256": "432bbc9939b2c69c818f9051d23607809806811ee8a8130b22f8fc698bf667ee",
+        "mainSha256": "c3ed0bca756498707c6b0279bc50b485a3b28919dfb6f1f4a2d082ed2eaaed90",
         "preview": "scenes/audio-grid/preview.png"
       }
     },
     {
       "id": "bass-nebula",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "D1maS22",
       "title": {
         "ru": "Бас-Аура",
@@ -79,7 +79,7 @@
       "files": {
         "manifest": "scenes/bass-nebula/manifest.json",
         "main": "scenes/bass-nebula/main.qml",
-        "mainSha256": "0e91a8091129deae4197f06968856ea15254d05985b5b302ddfbb262ea63497f",
+        "mainSha256": "27321df15cd15f171f51b6b53263a7f38f7b5fc9680dfc6ec82238e74ecf6705",
         "preview": "scenes/bass-nebula/preview.png"
       }
     },
@@ -115,12 +115,12 @@
     },
     {
       "id": "constellation",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "D1maS22",
       "title": {
-        "ru": "Нейросеть",
+        "ru": "Созвездия",
         "en": "Constellation",
-        "uk": "Нейромережа"
+        "uk": "Сузір'я"
       },
       "description": {
         "ru": "Интерактивная звёздная сеть узлов, реагирующая на курсор и звук.",
@@ -136,7 +136,7 @@
       "files": {
         "manifest": "scenes/constellation/manifest.json",
         "main": "scenes/constellation/main.qml",
-        "mainSha256": "f7ec1dfdd9d6da04d3afc08e798a24a203de9cbf9eb67905a0f3e2361a83911c",
+        "mainSha256": "257e6cfad76bb9ef199e22f41f6bef27eea8edf0725fb7bba5ae52bf3a382dd4",
         "preview": "scenes/constellation/preview.png"
       }
     },

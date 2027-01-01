@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "ambi-orbs",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "D1maS22",
   "title": {
     "ru": "Амби-Сферы",
@@ -21,6 +21,14 @@
   "entry": "main.qml",
   "preview": "preview.png",
   "settings": [
+    {
+      "type": "section",
+      "label": {
+        "ru": "Сферы",
+        "en": "Orbs",
+        "uk": "Сфери"
+      }
+    },
     {
       "key": "orbCount",
       "type": "slider",
@@ -46,6 +54,14 @@
       "max": 1.5,
       "step": 0.05,
       "default": 1.0
+    },
+    {
+      "type": "section",
+      "label": {
+        "ru": "Движение и курсор",
+        "en": "Motion & cursor",
+        "uk": "Рух і курсор"
+      }
     },
     {
       "key": "colorSpeed",

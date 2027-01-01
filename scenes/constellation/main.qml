@@ -1,4 +1,4 @@
-// @title: Нейросеть
+// @title: Созвездие
 import QtQuick
 
 Item {
@@ -11,6 +11,7 @@ Item {
     property bool cursorActive: false
     property bool paused: false
     property bool onBattery: false
+    property string powerProfile: "balanced"
     property var winRects: []
     property var cfg: ({})
 
@@ -57,7 +58,11 @@ Item {
     }
 
     Timer {
-        interval: root.hasWindows ? 90 : (root.onBattery ? 66 : 33)
+        interval: {
+            if (root.powerProfile === "performance") return root.onBattery ? 38 : 16
+            if (root.onBattery) return root.hasWindows ? 85 : 66
+            return root.hasWindows ? 42 : 28
+        }
         repeat: true
         running: !root.paused && root.visible && root.width > 0 && root.height > 0
         onTriggered: {

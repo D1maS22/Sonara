@@ -11,6 +11,7 @@ Item {
     property bool cursorActive: false
     property bool paused: false
     property bool onBattery: false
+    property string powerProfile: "balanced"
     property var winRects: []
     property var cfg: ({})
 
@@ -396,7 +397,11 @@ Item {
     }
 
     Timer {
-        interval: root.hasWindows ? 140 : (root.onBattery ? 75 : 38)
+        interval: {
+            if (root.powerProfile === "performance") return root.onBattery ? 38 : 20
+            if (root.onBattery) return root.hasWindows ? 90 : 70
+            return root.hasWindows ? 45 : 30
+        }
         repeat: true
         running: !root.paused && root.visible && root.width > 0 && root.height > 0
         onTriggered: {
