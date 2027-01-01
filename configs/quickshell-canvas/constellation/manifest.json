@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "constellation",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "D1maS22",
   "title": {
     "ru": "Созвездия",
@@ -21,6 +21,14 @@
   "entry": "main.qml",
   "preview": "preview.png",
   "settings": [
+    {
+      "type": "section",
+      "label": {
+        "en": "Network & motion",
+        "uk": "Мережа та рух",
+        "ru": "Сеть и движение"
+      }
+    },
     {
       "key": "speed",
       "type": "slider",
@@ -46,6 +54,14 @@
       "max": 1.6,
       "step": 0.1,
       "default": 1.0
+    },
+    {
+      "type": "section",
+      "label": {
+        "en": "Cursor & interaction",
+        "uk": "Курсор та взаємодія",
+        "ru": "Курсор и взаимодействие"
+      }
     },
     {
       "key": "cursorLinks",

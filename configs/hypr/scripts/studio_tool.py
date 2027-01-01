@@ -4736,133 +4736,489 @@ def cmd_ai_build_line(cid: str, rev: str) -> None:
         emit({"ok": False, "error": str(e)})
 
 
-def cmd_export_package_line(cid: str) -> None:
+# ==============================================================================
+# SONARA STUDIO — WORKSHOP 1-CLICK PUBLISH & HELPERS
+# ==============================================================================
+STUDIO_PUBLISH_CFG_FILE = HOME / ".config" / "sonara" / "studio_publish.json"
+DEFAULT_PUBLISH_CFG: dict[str, Any] = {
+    "repoPath": "",
+    "branch": "workshop",
+    "remote": "origin",
+    "autoPush": True,
+    "githubRepo": "D1maS22/Sonara",
+}
+
+
+def _load_publish_cfg() -> dict[str, Any]:
+    cfg = dict(DEFAULT_PUBLISH_CFG)
+    raw = read_json_safe(STUDIO_PUBLISH_CFG_FILE, {})
+    if isinstance(raw, dict):
+        for k in DEFAULT_PUBLISH_CFG:
+            if k in raw and raw[k] is not None:
+                cfg[k] = raw[k]
+    cfg["repoPath"] = str(cfg.get("repoPath") or "").strip()
+    cfg["branch"] = str(cfg.get("branch") or "workshop").strip() or "workshop"
+    cfg["remote"] = str(cfg.get("remote") or "origin").strip() or "origin"
+    cfg["autoPush"] = bool(cfg.get("autoPush", True))
+    cfg["githubRepo"] = str(cfg.get("githubRepo") or "D1maS22/Sonara").strip() or "D1maS22/Sonara"
+    return cfg
+
+
+def _save_publish_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
+    clean = dict(DEFAULT_PUBLISH_CFG)
+    for k in DEFAULT_PUBLISH_CFG:
+        if k in cfg and cfg[k] is not None:
+            clean[k] = cfg[k]
+    clean["repoPath"] = str(clean.get("repoPath") or "").strip()
+    clean["branch"] = str(clean.get("branch") or "workshop").strip() or "workshop"
+    clean["remote"] = str(clean.get("remote") or "origin").strip() or "origin"
+    clean["autoPush"] = bool(clean.get("autoPush", True))
+    clean["githubRepo"] = str(clean.get("githubRepo") or "D1maS22/Sonara").strip() or "D1maS22/Sonara"
+    STUDIO_PUBLISH_CFG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STUDIO_PUBLISH_CFG_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return clean
+
+
+def _inspect_workshop_repo(repo_str: str, expected_branch: str = "workshop") -> dict[str, Any]:
+    rp_s = str(repo_str or "").strip()
+    if not rp_s:
+        return {"ready": False, "state": "empty", "currentBranch": "", "detail": "Select local workshop git directory"}
+    rp = Path(rp_s).expanduser()
+    if not rp.is_dir():
+        return {"ready": False, "state": "missing", "currentBranch": "", "detail": f"Directory not found: {rp}"}
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(rp), "rev-parse", "--abbrev-ref", "HEAD"],
+            text=True, capture_output=True, timeout=5,
+        )
+        if r.returncode != 0:
+            return {"ready": False, "state": "not_git", "currentBranch": "", "detail": "Not a git repository/worktree"}
+        cur_br = r.stdout.strip()
+        if expected_branch and cur_br != expected_branch:
+            return {
+                "ready": False,
+                "state": "wrong_branch",
+                "currentBranch": cur_br,
+                "detail": f"Branch is '{cur_br}', expected '{expected_branch}'",
+            }
+        return {"ready": True, "state": "ready", "currentBranch": cur_br, "detail": f"Git ready ({cur_br})"}
+    except Exception as e:
+        return {"ready": False, "state": "error", "currentBranch": "", "detail": str(e)}
+
+
+def cmd_publish_config_get() -> None:
+    cfg = _load_publish_cfg()
+    repo_info = _inspect_workshop_repo(cfg["repoPath"], cfg["branch"])
+    emit({"ok": True, "config": cfg, "repoStatus": repo_info})
+
+
+def cmd_publish_config_save_line() -> None:
+    try:
+        raw = sys.stdin.readline()
+        data = json.loads(raw) if raw.strip() else {}
+        if not isinstance(data, dict):
+            data = {}
+        cur = _load_publish_cfg()
+        cur.update(data)
+        saved = _save_publish_cfg(cur)
+        repo_info = _inspect_workshop_repo(saved["repoPath"], saved["branch"])
+        emit({"ok": True, "config": saved, "repoStatus": repo_info})
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+
+
+def cmd_publish_pick_dir() -> None:
+    cfg = _load_publish_cfg()
+    start_dir = str(Path(cfg["repoPath"]).expanduser()) if cfg["repoPath"] and Path(cfg["repoPath"]).expanduser().is_dir() else str(HOME)
+    picked = ""
+    try:
+        if shutil.which("zenity"):
+            r = subprocess.run(
+                ["zenity", "--file-selection", "--directory", "--title=Select Sonara Workshop Git Folder", f"--filename={start_dir}/"],
+                text=True, capture_output=True, timeout=180,
+            )
+            if r.returncode == 0:
+                picked = r.stdout.strip()
+        elif shutil.which("kdialog"):
+            r = subprocess.run(
+                ["kdialog", "--getexistingdirectory", start_dir, "--title", "Select Sonara Workshop Git Folder"],
+                text=True, capture_output=True, timeout=180,
+            )
+            if r.returncode == 0:
+                picked = r.stdout.strip()
+        elif shutil.which("yad"):
+            r = subprocess.run(
+                ["yad", "--file", "--directory", "--title=Select Sonara Workshop Git Folder", f"--filename={start_dir}/"],
+                text=True, capture_output=True, timeout=180,
+            )
+            if r.returncode == 0:
+                picked = r.stdout.strip()
+        else:
+            emit({"ok": False, "error": "No folder picker (zenity/kdialog/yad) found; enter path manually."})
+            return
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+        return
+
+    if not picked:
+        emit({"ok": True, "cancelled": True, "config": cfg, "repoStatus": _inspect_workshop_repo(cfg["repoPath"], cfg["branch"])})
+        return
+
+    cfg["repoPath"] = picked
+    saved = _save_publish_cfg(cfg)
+    emit({"ok": True, "cancelled": False, "config": saved, "repoStatus": _inspect_workshop_repo(saved["repoPath"], saved["branch"])})
+
+
+def _build_canvas_package_data(cid: str, payload: dict[str, Any]) -> dict[str, Any]:
     import hashlib
     import zipfile
+
+    pkg_dir = CANVAS_DIR / cid
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+
+    qml_path = pkg_dir / "main.qml"
+    code = str(payload.get("code") or "")
+    if code.strip():
+        if qml_path.is_file():
+            shutil.copy2(qml_path, qml_path.with_suffix(".qml.bak"))
+        tmp_q = qml_path.with_suffix(".qml.tmp")
+        tmp_q.write_text(code, encoding="utf-8")
+        tmp_q.replace(qml_path)
+
+    tmp_prev = str(payload.get("tmpPreview") or "").strip()
+    if tmp_prev and Path(tmp_prev).is_file():
+        shutil.move(tmp_prev, str(pkg_dir / "preview.png"))
+
+    safe, issues = sandbox_check(qml_path, pkg_dir)
+    if not safe:
+        return {"ok": False, "error": "Sandbox blocked export: " + "; ".join(issues[:3]), "issues": issues}
+
+    man_path = pkg_dir / "manifest.json"
+    man = read_json_safe(man_path, {})
+    if not isinstance(man, dict):
+        man = {}
+
+    title_str = str(payload.get("title") or cid).strip() or cid
+    desc_str = str(payload.get("description") or "").strip()
+    author_str = str(payload.get("author") or os.environ.get("USER", "Local")).strip() or "Local"
+    version_str = str(payload.get("version") or "1.0.0").strip() or "1.0.0"
+
+    raw_tags = payload.get("tags")
+    if isinstance(raw_tags, str):
+        tags = [t.strip().lower() for t in re.split(r"[,\s]+", raw_tags) if t.strip()]
+    elif isinstance(raw_tags, list):
+        tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()]
+    else:
+        tags = []
+
+    if "clickSeq" in code and "clicks" not in tags:
+        tags.append("clicks")
+    if "bars" in code and "audio" not in tags:
+        tags.append("audio")
+    if "cursorX" in code and "interactive" not in tags:
+        tags.append("interactive")
+    if not tags:
+        tags = ["studio"]
+
+    old_title = man.get("title") if isinstance(man.get("title"), dict) else {}
+    old_desc = man.get("description") if isinstance(man.get("description"), dict) else {}
+    title_i18n = dict(old_title)
+    title_i18n.update({"en": title_str, "ru": title_str, "uk": title_str})
+    desc_i18n = dict(old_desc)
+    if desc_str:
+        desc_i18n.update({"en": desc_str, "ru": desc_str, "uk": desc_str})
+
+    man["schema"] = 1
+    man["id"] = cid
+    man["version"] = version_str
+    man["author"] = author_str
+    man["title"] = title_i18n
+    man["description"] = desc_i18n
+    man["tags"] = tags
+    man["entry"] = "main.qml"
+    man["preview"] = "preview.png" if (pkg_dir / "preview.png").is_file() else str(man.get("preview") or "preview.png")
+    if "settings" not in man or not isinstance(man["settings"], list):
+        man["settings"] = []
+
+    man_path.write_text(json.dumps(man, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    include_studio = bool(payload.get("includeStudioJson", True))
+    export_dir = (HOME / "Downloads") if (HOME / "Downloads").is_dir() else (HOME / ".cache" / "sonara" / "exports")
+    export_dir.mkdir(parents=True, exist_ok=True)
+    safe_ver = re.sub(r"[^0-9A-Za-z._-]", "_", version_str)
+    zip_path = export_dir / f"{cid}-v{safe_ver}.sonara-canvas.zip"
+
+    packed_files: list[str] = []
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for root_p, dirs, files in os.walk(pkg_dir):
+            dirs[:] = [
+                d for d in sorted(dirs)
+                if not d.startswith(".") and d != "__pycache__" and ".bak" not in d.lower() and "_bak" not in d.lower()
+            ]
+            for fn in sorted(files):
+                fl = fn.lower()
+                if fn.startswith(".") or fn.endswith((".bak", ".tmp", ".pyc")) or ".bak" in fl or "_bak" in fl:
+                    continue
+                if fn == "studio.json" and not include_studio:
+                    continue
+                full_p = Path(root_p) / fn
+                rel_p = full_p.relative_to(pkg_dir).as_posix()
+                zf.write(full_p, arcname=f"{cid}/{rel_p}")
+                packed_files.append(rel_p)
+
+    sha256 = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    size_kb = round(zip_path.stat().st_size / 1024.0, 1)
+
+    if WORKSHOP_TOOL.is_file():
+        try:
+            subprocess.run(["python3", str(WORKSHOP_TOOL), "list-local"], capture_output=True, timeout=4)
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "zipPath": str(zip_path),
+        "sha256": sha256,
+        "sizeKB": size_kb,
+        "files": packed_files,
+        "hasPreview": (pkg_dir / "preview.png").is_file(),
+        "manifest": man,
+        "catalogEntry": {
+            "id": cid,
+            "version": version_str,
+            "author": author_str,
+            "title": title_i18n,
+            "description": desc_i18n,
+            "tags": tags,
+            "preview": f"previews/{cid}.png" if (pkg_dir / "preview.png").is_file() else "",
+            "archive": f"packages/{zip_path.name}",
+            "sha256": sha256,
+            "sizeKB": size_kb,
+            "files": {
+                "archive": f"packages/{zip_path.name}",
+                "preview": f"previews/{cid}.png" if (pkg_dir / "preview.png").is_file() else "",
+                "sha256": sha256,
+            },
+        },
+    }
+
+
+def cmd_publish_workshop_line(cid: str) -> None:
+    import zipfile
+
     try:
         payload = json.loads(sys.stdin.readline())
-        pkg_dir = CANVAS_DIR / cid
-        pkg_dir.mkdir(parents=True, exist_ok=True)
+        cfg = _load_publish_cfg()
+        repo_str = str(payload.get("repoPath") if payload.get("repoPath") is not None else cfg["repoPath"]).strip()
+        branch = str(payload.get("branch") if payload.get("branch") is not None else cfg["branch"]).strip() or "workshop"
+        remote = str(payload.get("remote") if payload.get("remote") is not None else cfg["remote"]).strip() or "origin"
+        auto_push = bool(payload.get("autoPush") if payload.get("autoPush") is not None else cfg["autoPush"])
 
-        qml_path = pkg_dir / "main.qml"
-        code = str(payload.get("code") or "")
-        if code.strip():
-            if qml_path.is_file():
-                shutil.copy2(qml_path, qml_path.with_suffix(".qml.bak"))
-            tmp_q = qml_path.with_suffix(".qml.tmp")
-            tmp_q.write_text(code, encoding="utf-8")
-            tmp_q.replace(qml_path)
+        _save_publish_cfg({
+            "repoPath": repo_str,
+            "branch": branch,
+            "remote": remote,
+            "autoPush": auto_push,
+            "githubRepo": cfg["githubRepo"],
+        })
 
-        tmp_prev = str(payload.get("tmpPreview") or "").strip()
-        if tmp_prev and Path(tmp_prev).is_file():
-            shutil.move(tmp_prev, str(pkg_dir / "preview.png"))
-
-        safe, issues = sandbox_check(qml_path, pkg_dir)
-        if not safe:
-            emit({"ok": False, "error": "Sandbox blocked export: " + "; ".join(issues[:3]), "issues": issues})
+        repo_info = _inspect_workshop_repo(repo_str, branch)
+        if not repo_info["ready"]:
+            emit({"ok": False, "error": repo_info["detail"], "repoStatus": repo_info})
             return
 
-        man_path = pkg_dir / "manifest.json"
-        man = read_json_safe(man_path, {})
-        if not isinstance(man, dict):
-            man = {}
+        built = _build_canvas_package_data(cid, payload)
+        if not built.get("ok"):
+            emit(built)
+            return
 
-        title_str = str(payload.get("title") or cid).strip() or cid
-        desc_str = str(payload.get("description") or "").strip()
-        author_str = str(payload.get("author") or os.environ.get("USER", "Local")).strip() or "Local"
-        version_str = str(payload.get("version") or "1.0.0").strip() or "1.0.0"
+        ws_dir = Path(repo_str).expanduser()
+        pkg_dir = ws_dir / "packages"
+        prev_dir = ws_dir / "previews"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        prev_dir.mkdir(parents=True, exist_ok=True)
 
-        raw_tags = payload.get("tags")
-        if isinstance(raw_tags, str):
-            tags = [t.strip().lower() for t in re.split(r"[,\s]+", raw_tags) if t.strip()]
-        elif isinstance(raw_tags, list):
-            tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()]
+        zip_path = Path(built["zipPath"])
+        zname = zip_path.name
+        for old_z in pkg_dir.glob(f"{cid}-v*.sonara-canvas.zip"):
+            if old_z.name != zname:
+                old_z.unlink()
+        shutil.copy2(zip_path, pkg_dir / zname)
+
+        prev_rel = ""
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            prev_in_zip = next((n for n in zf.namelist() if n.endswith("/preview.png") or n == "preview.png"), None)
+            if prev_in_zip:
+                (prev_dir / f"{cid}.png").write_bytes(zf.read(prev_in_zip))
+                prev_rel = f"previews/{cid}.png"
+
+        idx_path = ws_dir / "index.json"
+        index_data = read_json_safe(idx_path, {"schema": 1, "items": []})
+        if not isinstance(index_data, dict) or not isinstance(index_data.get("items"), list):
+            index_data = {"schema": 1, "items": []}
+
+        entry = dict(built["catalogEntry"])
+        entry["preview"] = prev_rel
+        if isinstance(entry.get("files"), dict):
+            entry["files"]["preview"] = prev_rel
+
+        items = [it for it in index_data["items"] if isinstance(it, dict) and it.get("id")]
+        replaced = False
+        for i, it in enumerate(items):
+            if str(it.get("id")) == cid:
+                items[i] = entry
+                replaced = True
+                break
+        if not replaced:
+            items.append(entry)
+
+        index_data["schema"] = int(index_data.get("schema") or 1)
+        index_data["items"] = items
+        idx_path.write_text(json.dumps(index_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        git_env = dict(os.environ)
+        git_env["GIT_TERMINAL_PROMPT"] = "0"
+
+        def run_git(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", "-C", str(ws_dir)] + args, text=True, capture_output=True, timeout=timeout, env=git_env)
+
+        add_r = run_git(["add", "-A", "--", "index.json", "packages", "previews"])
+        if add_r.returncode != 0:
+            emit({"ok": False, "error": "git add failed: " + (add_r.stderr or add_r.stdout).strip()})
+            return
+
+        diff_r = run_git(["diff", "--cached", "--quiet"])
+        commit_hash = ""
+        committed = False
+        ver_str = str(entry.get("version") or "1.0.0")
+        if diff_r.returncode != 0:
+            cm_r = run_git(["commit", "-m", f"feat(workshop): publish {cid} v{ver_str}"])
+            if cm_r.returncode != 0:
+                emit({"ok": False, "error": "git commit failed: " + (cm_r.stderr or cm_r.stdout).strip()})
+                return
+            committed = True
+
+        rev_r = run_git(["rev-parse", "--short", "HEAD"])
+        if rev_r.returncode == 0:
+            commit_hash = rev_r.stdout.strip()
+
+        pushed = False
+        push_msg = ""
+        if auto_push:
+            pu_r = run_git(["push", remote, branch], timeout=60)
+            if pu_r.returncode != 0:
+                emit({
+                    "ok": False,
+                    "error": f"Committed ({commit_hash}), but git push failed: " + (pu_r.stderr or pu_r.stdout).strip(),
+                    "zipPath": built["zipPath"],
+                    "sha256": built["sha256"],
+                    "manifest": built["manifest"],
+                    "catalogEntry": entry,
+                    "commitHash": commit_hash,
+                })
+                return
+            pushed = True
+            push_msg = f"Pushed to {remote}/{branch}"
         else:
-            tags = []
-
-        if "clickSeq" in code and "clicks" not in tags:
-            tags.append("clicks")
-        if "bars" in code and "audio" not in tags:
-            tags.append("audio")
-        if "cursorX" in code and "interactive" not in tags:
-            tags.append("interactive")
-        if not tags:
-            tags = ["studio"]
-
-        old_title = man.get("title") if isinstance(man.get("title"), dict) else {}
-        old_desc = man.get("description") if isinstance(man.get("description"), dict) else {}
-        title_i18n = dict(old_title)
-        title_i18n.update({"en": title_str, "ru": title_str, "uk": title_str})
-        desc_i18n = dict(old_desc)
-        if desc_str:
-            desc_i18n.update({"en": desc_str, "ru": desc_str, "uk": desc_str})
-
-        man["schema"] = 1
-        man["id"] = cid
-        man["version"] = version_str
-        man["author"] = author_str
-        man["title"] = title_i18n
-        man["description"] = desc_i18n
-        man["tags"] = tags
-        man["entry"] = "main.qml"
-        man["preview"] = "preview.png" if (pkg_dir / "preview.png").is_file() else str(man.get("preview") or "preview.png")
-        if "settings" not in man or not isinstance(man["settings"], list):
-            man["settings"] = []
-
-        man_path.write_text(json.dumps(man, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-        include_studio = bool(payload.get("includeStudioJson", True))
-        export_dir = (HOME / "Downloads") if (HOME / "Downloads").is_dir() else (HOME / ".cache" / "sonara" / "exports")
-        export_dir.mkdir(parents=True, exist_ok=True)
-        safe_ver = re.sub(r"[^0-9A-Za-z._-]", "_", version_str)
-        zip_path = export_dir / f"{cid}-v{safe_ver}.sonara-canvas.zip"
-
-        packed_files: list[str] = []
-        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for root_p, dirs, files in os.walk(pkg_dir):
-                dirs[:] = [
-                    d for d in sorted(dirs)
-                    if not d.startswith(".") and d != "__pycache__" and ".bak" not in d.lower() and "_bak" not in d.lower()
-                ]
-                for fn in sorted(files):
-                    fl = fn.lower()
-                    if fn.startswith(".") or fn.endswith((".bak", ".tmp", ".pyc")) or ".bak" in fl or "_bak" in fl:
-                        continue
-                    if fn == "studio.json" and not include_studio:
-                        continue
-                    full_p = Path(root_p) / fn
-                    rel_p = full_p.relative_to(pkg_dir).as_posix()
-                    zf.write(full_p, arcname=f"{cid}/{rel_p}")
-                    packed_files.append(rel_p)
-
-        sha256 = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-        size_kb = round(zip_path.stat().st_size / 1024.0, 1)
-
-        if WORKSHOP_TOOL.is_file():
-            try:
-                subprocess.run(["python3", str(WORKSHOP_TOOL), "list-local"], capture_output=True, timeout=4)
-            except Exception:
-                pass
+            push_msg = f"Committed locally ({branch})" if committed else "No changes to commit"
 
         emit({
             "ok": True,
-            "zipPath": str(zip_path),
-            "sha256": sha256,
-            "sizeKB": size_kb,
-            "files": packed_files,
-            "hasPreview": (pkg_dir / "preview.png").is_file(),
-            "catalogEntry": {
-                "id": cid,
-                "version": version_str,
-                "author": author_str,
-                "title": title_i18n,
-                "description": desc_i18n,
-                "tags": tags,
-                "sha256": sha256,
-                "sizeKB": size_kb,
-                "archive": zip_path.name,
-            },
+            "published": True,
+            "committed": committed,
+            "pushed": pushed,
+            "commitHash": commit_hash,
+            "publishSummary": f"{push_msg} · {commit_hash}" if commit_hash else push_msg,
+            "zipPath": built["zipPath"],
+            "sha256": built["sha256"],
+            "sizeKB": built["sizeKB"],
+            "files": built["files"],
+            "manifest": built["manifest"],
+            "catalogEntry": entry,
+            "repoStatus": _inspect_workshop_repo(repo_str, branch),
         })
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+
+
+def _copy_to_clipboard(text: str) -> bool:
+    for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode("utf-8"), timeout=3, check=True)
+                return True
+            except Exception:
+                pass
+    return False
+
+
+def cmd_copy_text_line() -> None:
+    try:
+        data = json.loads(sys.stdin.readline())
+        txt = str(data.get("text") or "")
+        ok = _copy_to_clipboard(txt)
+        emit({"ok": ok, "error": "" if ok else "No clipboard tool (wl-copy/xclip/xsel)"})
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+
+
+def cmd_open_path(target: str) -> None:
+    try:
+        p = Path(target).expanduser()
+        open_target = str(p.parent if p.is_file() else p)
+        if not shutil.which("xdg-open"):
+            emit({"ok": False, "error": "xdg-open not found"})
+            return
+        subprocess.Popen(["xdg-open", open_target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        emit({"ok": True, "path": open_target})
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+
+
+def cmd_open_submit_issue_line() -> None:
+    import urllib.parse
+
+    try:
+        data = json.loads(sys.stdin.readline())
+        cfg = _load_publish_cfg()
+        gh_repo = str(data.get("githubRepo") or cfg["githubRepo"] or "D1maS22/Sonara").strip()
+        entry = data.get("catalogEntry") or {}
+        cid = str(entry.get("id") or data.get("id") or "canvas")
+        ver = str(entry.get("version") or "1.0.0")
+        author = str(entry.get("author") or "Community")
+        zip_path = str(data.get("zipPath") or "")
+        entry_json = json.dumps(entry, ensure_ascii=False, indent=2)
+
+        _copy_to_clipboard(entry_json)
+
+        title = f"[Workshop] {cid} v{ver}"
+        body = (
+            f"### Canvas Submission: `{cid}` v{ver}\n\n"
+            f"- **Author:** {author}\n"
+            f"- **Archive:** `{Path(zip_path).name if zip_path else cid + '.sonara-canvas.zip'}`\n"
+            f"- **SHA-256:** `{entry.get('sha256', '')}`\n\n"
+            f"**Attach your `.sonara-canvas.zip` file by dragging it below:**\n\n"
+            f"<!-- Drop .sonara-canvas.zip here -->\n\n"
+            f"```json\n{entry_json}\n```\n"
+        )
+        qs = urllib.parse.urlencode({"title": title, "labels": "workshop", "body": body})
+        url = f"https://github.com/{gh_repo}/issues/new?{qs}"
+
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            if zip_path and Path(zip_path).exists():
+                subprocess.Popen(["xdg-open", str(Path(zip_path).parent)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            emit({"ok": True, "url": url})
+        else:
+            emit({"ok": False, "error": "xdg-open not found", "url": url})
+    except Exception as e:
+        emit({"ok": False, "error": str(e)})
+
+
+def cmd_export_package_line(cid: str) -> None:
+    try:
+        payload = json.loads(sys.stdin.readline())
+        emit(_build_canvas_package_data(cid, payload))
     except Exception as e:
         emit({"ok": False, "error": str(e)})
 
@@ -6393,6 +6749,20 @@ def main() -> None:
         cmd_ai_build_line(sys.argv[2], sys.argv[3] if len(sys.argv) >= 4 else "1")
     elif cmd == "export-package-line" and len(sys.argv) >= 3:
         cmd_export_package_line(sys.argv[2])
+    elif cmd == "publish-config-get":
+        cmd_publish_config_get()
+    elif cmd == "publish-config-save-line":
+        cmd_publish_config_save_line()
+    elif cmd == "publish-pick-dir":
+        cmd_publish_pick_dir()
+    elif cmd == "publish-workshop-line" and len(sys.argv) >= 3:
+        cmd_publish_workshop_line(sys.argv[2])
+    elif cmd == "copy-text-line":
+        cmd_copy_text_line()
+    elif cmd == "open-path" and len(sys.argv) >= 3:
+        cmd_open_path(sys.argv[2])
+    elif cmd == "open-submit-issue-line":
+        cmd_open_submit_issue_line()
     elif cmd == "assets-list" and len(sys.argv) >= 3:
         cmd_assets_list(sys.argv[2])
     elif cmd == "asset-pick" and len(sys.argv) >= 3:

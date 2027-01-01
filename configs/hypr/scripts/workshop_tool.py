@@ -631,11 +631,21 @@ def get_index_url() -> str:
     return DEFAULT_INDEX_URL
 
 
+def _bust_https_url(url: str, token: str | None = None) -> str:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https":
+        return url
+    qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    qs["cb"] = [str(token if token is not None else int(time.time()))]
+    new_q = urllib.parse.urlencode(qs, doseq=True)
+    return urllib.parse.urlunparse(parsed._replace(query=new_q))
+
+
 def fetch_bytes(url: str, timeout: float = 8.0) -> bytes:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("https", "file"):
         raise ValueError(f"Unsupported URL scheme: {parsed.scheme}")
-    req = urllib.request.Request(url, headers={"User-Agent": "Sonara-Workshop/1.0"})
+    req = urllib.request.Request(_bust_https_url(url), headers={"User-Agent": "Sonara-Workshop/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read(2 * 1024 * 1024)
 
@@ -699,6 +709,8 @@ def fetch_catalog(lang: str = "ru", force_refresh: bool = False) -> dict[str, An
         rem_ver = str(entry.get("version") or "1.0.0")
         prev_rel = str(entry.get("preview") or f"scenes/{cid}/preview.png")
         prev_url = prev_rel if prev_rel.startswith(("https://", "file://")) else urllib.parse.urljoin(base_url, prev_rel)
+        _prev_hash = str(entry.get("sha256") or (entry.get("files") or {}).get("mainSha256") or (entry.get("files") or {}).get("sha256") or "")[:12]
+        prev_url = _bust_https_url(prev_url, f"{rem_ver}_{_prev_hash}" if _prev_hash else rem_ver)
 
         out_items.append({
             "id": cid,
@@ -730,7 +742,7 @@ def fetch_catalog(lang: str = "ru", force_refresh: bool = False) -> dict[str, An
 def _fetch_archive_bytes(url: str, max_bytes: int = 32 * 1024 * 1024, timeout: int = 30) -> bytes:
     if not url.startswith(("https://", "file://")):
         raise ValueError("Unsupported archive URL scheme")
-    req = urllib.request.Request(url, headers={"User-Agent": "Sonara-Workshop/1.1"})
+    req = urllib.request.Request(_bust_https_url(url), headers={"User-Agent": "Sonara-Workshop/1.1"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         chunks = []
         total = 0

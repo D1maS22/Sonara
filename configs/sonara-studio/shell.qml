@@ -1834,6 +1834,8 @@ FloatingWindow {
     property bool exportModalOpen: false
     property bool exportBusy: false
     property string _pendingExportPayload: ""
+    property string _pendingPubCfgPayload: ""
+    property string _pendingUtilPayload: ""
 
     // === SONARA STUDIO AI API v1.0 (Guide / Editable Presets / Live Telemetry & IPC Bridge) ===
     property string aiAssistMode: "guide"
@@ -2181,14 +2183,25 @@ FloatingWindow {
                 try {
                     const d = JSON.parse(s)
                     win.exportBusy = false
+                    if (d.manifest) win.currentManifest = d.manifest
+                    if (d.repoStatus) exportModalRef.applyPublishConfig(null, d.repoStatus)
                     if (d.ok) {
                         win.isDirty = false
                         exportModalRef.resultError = ""
                         exportModalRef.resultZip = d.zipPath || ""
                         exportModalRef.resultSha = d.sha256 || ""
+                        exportModalRef.resultCatalogEntry = d.catalogEntry || null
+                        exportModalRef.resultPublishNote = d.publishSummary || ""
                         exportModalRef.resultInfo = "Files: " + ((d.files || []).join(", ")) + " (" + (d.sizeKB || 0) + " KB)"
-                        win.setStatus(win.tr("studio_st_exported", "Exported Workshop package: {path}", { path: d.zipPath || "" }), false)
+                        if (d.published) {
+                            win.setStatus(win.tr("studio_pub_status_ok", "Published to Workshop: {msg}", { msg: d.publishSummary || "" }), false)
+                        } else {
+                            win.setStatus(win.tr("studio_st_exported", "Exported Workshop package: {path}", { path: d.zipPath || "" }), false)
+                        }
                     } else {
+                        if (d.zipPath) exportModalRef.resultZip = d.zipPath
+                        if (d.sha256) exportModalRef.resultSha = d.sha256
+                        if (d.catalogEntry) exportModalRef.resultCatalogEntry = d.catalogEntry
                         exportModalRef.resultError = d.error || "Export failed"
                         win.setStatus(win.tr("studio_st_export_failed", "Export failed: {err}", { err: d.error || "" }), true)
                     }
@@ -2200,17 +2213,112 @@ FloatingWindow {
         }
     }
 
+    Process {
+        id: pubCfgProc
+        stdinEnabled: true
+        onRunningChanged: {
+            if (running && win._pendingPubCfgPayload !== "") {
+                pubCfgProc.write(win._pendingPubCfgPayload)
+                win._pendingPubCfgPayload = ""
+            }
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                const s = line.trim()
+                if (!s) return
+                try {
+                    const d = JSON.parse(s)
+                    if (d.ok) {
+                        exportModalRef.applyPublishConfig(d.config || null, d.repoStatus || null)
+                    } else if (d.error) {
+                        exportModalRef.resultError = d.error
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: pubUtilProc
+        stdinEnabled: true
+        onRunningChanged: {
+            if (running && win._pendingUtilPayload !== "") {
+                pubUtilProc.write(win._pendingUtilPayload)
+                win._pendingUtilPayload = ""
+            }
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                const s = line.trim()
+                if (!s) return
+                try {
+                    const d = JSON.parse(s)
+                    if (!d.ok && d.error) win.setStatus(d.error, true)
+                } catch (e) {}
+            }
+        }
+    }
+
+    function loadPublishConfig() {
+        if (pubCfgProc.running) pubCfgProc.running = false
+        win._pendingPubCfgPayload = ""
+        pubCfgProc.command = ["python3", win.studioTool, "publish-config-get"]
+        pubCfgProc.running = true
+    }
+
+    function savePublishConfig(cfg) {
+        if (pubCfgProc.running) pubCfgProc.running = false
+        win._pendingPubCfgPayload = JSON.stringify(cfg || {}) + "\n"
+        pubCfgProc.command = ["python3", win.studioTool, "publish-config-save-line"]
+        pubCfgProc.running = true
+    }
+
+    function pickPublishRepoDir() {
+        if (pubCfgProc.running) pubCfgProc.running = false
+        win._pendingPubCfgPayload = ""
+        pubCfgProc.command = ["python3", win.studioTool, "publish-pick-dir"]
+        pubCfgProc.running = true
+    }
+
+    function openExportFolder(path) {
+        if (!path) return
+        if (pubUtilProc.running) pubUtilProc.running = false
+        win._pendingUtilPayload = ""
+        pubUtilProc.command = ["python3", win.studioTool, "open-path", path]
+        pubUtilProc.running = true
+    }
+
+    function copyCatalogJson(entry) {
+        if (!entry) return
+        if (pubUtilProc.running) pubUtilProc.running = false
+        win._pendingUtilPayload = JSON.stringify({ text: JSON.stringify(entry, null, 2) }) + "\n"
+        pubUtilProc.command = ["python3", win.studioTool, "copy-text-line"]
+        pubUtilProc.running = true
+        win.setStatus(win.tr("studio_pub_copied_json", "Catalog JSON copied to clipboard"), false)
+    }
+
+    function submitToGithubWorkshop(info) {
+        if (!info) return
+        if (pubUtilProc.running) pubUtilProc.running = false
+        win._pendingUtilPayload = JSON.stringify(info) + "\n"
+        pubUtilProc.command = ["python3", win.studioTool, "open-submit-issue-line"]
+        pubUtilProc.running = true
+        win.setStatus(win.tr("studio_pub_opened_gh", "Opened GitHub submission & package folder (JSON copied)"), false)
+    }
+
     function openExportModal() {
         if (!currentCanvasId) return
         exportModalRef.loadFromManifest(currentCanvasId, currentManifest, sceneCaps)
+        loadPublishConfig()
         exportModalOpen = true
     }
 
-    function runWorkshopExport(meta) {
+    function _runExportOrPublish(meta, cmdName) {
         if (!currentCanvasId || exportBusy) return
         exportBusy = true
         exportModalRef.resultError = ""
         exportModalRef.resultZip = ""
+        exportModalRef.resultPublishNote = ""
 
         function finishExport(tmpPngPath) {
             if (exportProc.running) exportProc.running = false
@@ -2219,7 +2327,7 @@ FloatingWindow {
                 tmpPreview: tmpPngPath || ""
             })
             win._pendingExportPayload = JSON.stringify(payload) + "\n"
-            exportProc.command = ["python3", win.studioTool, "export-package-line", win.currentCanvasId]
+            exportProc.command = ["python3", win.studioTool, cmdName, win.currentCanvasId]
             exportProc.running = true
         }
 
@@ -2232,6 +2340,14 @@ FloatingWindow {
         } else {
             finishExport("")
         }
+    }
+
+    function runWorkshopExport(meta) {
+        _runExportOrPublish(meta, "export-package-line")
+    }
+
+    function runWorkshopPublish(meta) {
+        _runExportOrPublish(meta, "publish-workshop-line")
     }
 
     function openCanvas(cid) {
@@ -4117,6 +4233,12 @@ FloatingWindow {
                 borderColor: win.cardBorderColor
                 onCloseRequested: win.exportModalOpen = false
                 onExportSubmitted: meta => win.runWorkshopExport(meta)
+                onPublishSubmitted: meta => win.runWorkshopPublish(meta)
+                onPickRepoRequested: win.pickPublishRepoDir()
+                onRepoConfigChanged: cfg => win.savePublishConfig(cfg)
+                onOpenFolderRequested: p => win.openExportFolder(p)
+                onCopyJsonRequested: entry => win.copyCatalogJson(entry)
+                onSubmitGithubRequested: info => win.submitToGithubWorkshop(info)
             }
 
             // МОДАЛКА «ПЕРЕИМЕНОВАТЬ ПРОЕКТ»
